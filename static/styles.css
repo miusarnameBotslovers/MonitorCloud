@@ -1,0 +1,17 @@
+* { box-sizing: border-box; font-family: Inter, system-ui, Arial; }
+body { background: #f7fafc; margin: 0; padding: 20px; color: #111827; }
+.container { max-width: 900px; margin: 0 auto; }
+h1 { font-size: 28px; margin-bottom: 12px; }
+.add, .list { background: white; padding: 16px; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.03); margin-bottom: 16px; }
+#addForm input { width: calc(33% - 8px); padding: 8px; margin-right: 8px; border: 1px solid #e5e7eb; border-radius: 6px; }
+#addForm button { padding: 8px 12px; border-radius: 6px; border: none; background: #2563eb; color: white; cursor: pointer; }
+.service { display:flex; align-items:center; justify-content:space-between; padding:8px 0; border-bottom: 1px solid #f1f5f9; }
+.service:last-child { border-bottom: none; }
+.service .left { display:flex; gap:12px; align-items:center; }
+.dot { width:12px; height:12px; border-radius:50%; }
+.status-online { background: #16a34a; }
+.status-offline { background: #ef4444; }
+.status-unknown { background: #9ca3af; }
+.actions button { margin-left:8px; padding:6px 10px; border-radius:6px; border:none; cursor:pointer; }
+.actions .delete { background: #ef4444; color:white; }
+.small { color:#6b7280; font-size:12px; }

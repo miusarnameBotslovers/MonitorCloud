@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Lovi-status — Uptime Clone</title>
+
+  <!-- Tailwind Play CDN (rápido para prototipos) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 text-gray-800">
+  <div class="max-w-4xl mx-auto py-12 px-6" id="app">
+    <!-- Header -->
+    <header class="flex items-center justify-between mb-8">
+      <div class="flex items-center space-x-4">
+        <div class="w-12 h-12">
+          <!-- Coloca el logo en: static/assets/images/lovi_azul_icono.png -->
+          <img id="logo" src="/static/assets/images/lovi_azul_icono.png" alt="Logo"
+               class="w-full h-full object-contain block" onerror="this.style.display='none'"/>
+        </div>
+        <div class="text-2xl font-bold">Lovi<span class="text-gray-400">-status</span></div>
+      </div>
+
+      <button id="subscribeBtn" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-md text-sm">
+        SUBSCRIBE TO UPDATES
+      </button>
+    </header>
+
+    <!-- Big status banner -->
+    <div class="mb-8">
+      <div id="globalBanner" class="rounded-md p-6 text-lg font-semibold shadow-sm">
+        Cargando estado...
+      </div>
+    </div>
+
+    <!-- list of cards -->
+    <section>
+      <div id="servicesList" class="space-y-4">
+        <!-- cards injected here -->
+      </div>
+    </section>
+
+    <!-- small footer / credits -->
+    <footer class="mt-8 text-sm text-gray-500">
+      <div>Made with ❤️ — Botslovers S.L.</div>
+    </footer>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
