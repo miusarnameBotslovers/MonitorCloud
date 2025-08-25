@@ -31,6 +31,12 @@ POLL_INTERVAL = 30                         # segundos entre rondas de chequeo "r
 HOURLY_INTERVAL = 3600                     # 1 hora para los checks GET/HEAD
 SUPABASE_TIMEOUT = 8.0                     # tiempo de espera para hablar con supabase/servicios
 
+# --- NUEVAS CONFIGS para el comportamiento pedido ---
+ROOT_HIT_THRESHOLD = 15    # cuando el root recibe estas peticiones seguidas -> forzar re-check
+root_hit_count = 0
+root_hit_lock = asyncio.Lock()
+# ---------------------------------------------------
+
 app = FastAPI(title="Uptime Clone")
 
 # CORS (en producción restringir origenes)
@@ -50,6 +56,30 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.get("/")
 async def root():
+    """
+    Servimos el index.html. Además llevamos un contador de hits seguidos:
+    si se alcanzan ROOT_HIT_THRESHOLD peticiones, forzamos una comprobación
+    inmediata del estado de todos los servicios y actualizamos services.json.
+    """
+    global root_hit_count
+    # increment hit counter de forma segura
+    async with root_hit_lock:
+        root_hit_count += 1
+        should_recheck = root_hit_count >= ROOT_HIT_THRESHOLD
+
+    if should_recheck:
+        try:
+            # forzamos un recheck de todos los servicios (sin bloquear el server globalmente)
+            # esto actualizará services.json con los estados actuales
+            await recheck_services_now()
+        except Exception as e:
+            print("Error during forced recheck on root threshold:", e)
+        finally:
+            # resetear contador para no re-checkear continuamente
+            async with root_hit_lock:
+                root_hit_count = 0
+
+    # Devolvemos el index estático (la UI usará /api/services para mostrar estados)
     return FileResponse("static/index.html")
 
 
@@ -375,6 +405,47 @@ async def check_health_quick(client: httpx.AsyncClient, s: dict) -> dict:
     return s
 
 
+# ---- NUEVO: función que fuerza re-check (llamada por el root cuando sucede N hits) ----
+async def recheck_services_now():
+    """
+    Fuerza una comprobación rápida de todos los services y actualiza services.json.
+    También intenta parchear el estado en Supabase (y encola si falla) igual que monitor_loop.
+    """
+    async with httpx.AsyncClient() as client:
+        # preferir lista canonica de supabase si está disponible
+        svc_from_supabase = await supabase_get_services(client)
+        if svc_from_supabase is not None:
+            services = svc_from_supabase
+        else:
+            services = await read_services_local()
+
+        # Hacemos checks en paralelo (usamos check_health_quick que actualiza el dict)
+        tasks = []
+        for s in services:
+            tasks.append(check_health_quick(client, s))
+        updated_services = await asyncio.gather(*tasks, return_exceptions=False)
+
+        # Guardar snapshot local para UI
+        try:
+            await write_services_local(updated_services)
+        except Exception as e:
+            print("Error writing services local during forced recheck:", e)
+
+        # Intentar actualizar Supabase con los nuevos estados (enqueue si falla)
+        if SUPABASE_URL and SUPABASE_KEY:
+            for s in updated_services:
+                try:
+                    url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/services?id=eq.{s['id']}"
+                    patch_body = {"status": s.get("status"), "last_checked": s.get("last_checked")}
+                    r = await client.patch(url, headers=supabase_headers(), json=patch_body, timeout=SUPABASE_TIMEOUT)
+                    if not (200 <= r.status_code < 300):
+                        await append_pending({"op": "update", "table": "services", "id": s["id"], "payload": patch_body, "ts": datetime.utcnow().isoformat() + "Z"})
+                except Exception:
+                    await append_pending({"op": "update", "table": "services", "id": s["id"], "payload": {"status": s.get("status"), "last_checked": s.get("last_checked")}, "ts": datetime.utcnow().isoformat() + "Z"})
+
+        print(f"Forced recheck completed for {len(updated_services)} services.")
+
+
 async def hourly_checks_loop():
     """Cada hora hace GET y HEAD a cada servicio y guarda resultados (checks table)."""
     async with httpx.AsyncClient() as client:
@@ -393,7 +464,7 @@ async def hourly_checks_loop():
                     sid = s.get("id")
                     if not endpoint or not sid:
                         continue
-                    # HEAD then GET (or GET then HEAD? user asked both; do both)
+                    # HEAD then GET (o GET then HEAD; aquí hacemos HEAD y GET)
                     for method in ("HEAD", "GET"):
                         res = await perform_check(method, endpoint, client)
                         # if non-200 (4xx/5xx) -> send to sentry

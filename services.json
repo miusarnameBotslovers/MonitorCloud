@@ -2,25 +2,9 @@
   {
     "id": "1",
     "name": "Supabase",
-    "status": "offline",
-    "healthcheck_endpoint": "https://supabase.com/health",
+    "status": "online",
+    "healthcheck_endpoint": "https://status.supabase.com/",
     "service_url": "https://supabase.com",
-    "last_checked": "2025-08-25T15:13:48.474482Z"
-  },
-  {
-    "id": "1",
-    "name": "Servicio Principal 2",
-    "status": "offline",
-    "healthcheck_endpoint": "https://api.ejemplo.com/health",
-    "service_url": "https://api.ejemplo.com",
-    "last_checked": "2025-08-25T15:13:48.476151Z"
-  },
-  {
-    "id": "2",
-    "name": "Base de Datos",
-    "status": "offline",
-    "healthcheck_endpoint": "https://db.ejemplo.com/health",
-    "service_url": "https://db.ejemplo.com",
-    "last_checked": "2025-08-25T15:13:48.477167Z"
+    "last_checked": "2025-08-25T16:01:08.693894Z"
   }
 ]
