@@ -23,7 +23,7 @@ SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 SENTRY_DSN = os.getenv("SENTRY_DSN")  # opcional
 
 if SENTRY_DSN:
-    sentry_sdk.init(dsn=SENTRY_DSN, traces_sample_rate=0.0)
+    sentry_sdk.init(dsn=SENTRY_DSN, traces_sample_rate=0.0,send_default_pii=True)
 
 SERVICES_FILE = "services.json"            # copia local canonical
 PENDING_FILE = "pending_inserts.json"      # fila de reintentos cuando supabase falle
@@ -37,7 +37,7 @@ root_hit_count = 0
 root_hit_lock = asyncio.Lock()
 # ---------------------------------------------------
 
-app = FastAPI(title="Uptime Clone")
+app = FastAPI(title="Lovi Page Status Monitor")
 
 # CORS (en producción restringir origenes)
 app.add_middleware(
