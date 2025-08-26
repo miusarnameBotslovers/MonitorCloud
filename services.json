@@ -3,7 +3,7 @@
     "id": "1",
     "name": "Supabase",
     "status": "online",
-    "healthcheck_endpoint": "https://status.supabase.com/",
+    "healthcheck_endpoint": "https://cloud.lovi.ai/functions/v1/health",
     "service_url": "https://supabase.com",
     "last_checked": "2025-08-25T16:01:08.693894Z"
   }
