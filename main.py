@@ -42,7 +42,7 @@ else:
 SERVICES_FILE = "services.json"            # copia local canonical
 PENDING_FILE = "pending_inserts.json"      # fila de reintentos cuando supabase falle
 POLL_INTERVAL = 30                         # segundos entre rondas de chequeo "rápido"
-HOURLY_INTERVAL = 3600                     # 1 hora para los checks GET/HEAD
+HOURLY_INTERVAL = 900                      # 15 min para los checks GET/HEAD
 SUPABASE_TIMEOUT = 8.0                     # tiempo de espera para hablar con supabase/servicios
 
 # --- NUEVAS CONFIGS para el comportamiento pedido ---
