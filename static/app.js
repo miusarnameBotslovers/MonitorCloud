@@ -104,6 +104,7 @@ function barsFromService(service, days = DEFAULT_DAYS) {
   const arr = new Array(days).fill('unknown');
   const lastIdx = days - 1;
   if (service.status === 'online') arr[lastIdx] = 'up';
+  else if (service.status === 'degraded') arr[lastIdx] = 'degraded';
   else if (service.status === 'offline') arr[lastIdx] = 'down';
   else arr[lastIdx] = 'unknown';
   return arr;
@@ -159,11 +160,20 @@ function createStatusCard(service) {
   left.appendChild(help);
 
   const statusLabel = document.createElement('div');
-  const statusObj = uptime >= 99.9 ? { label: 'Operational', cls: 'text-green-500' }
-                   : uptime >= 99.0 ? { label: 'Degraded', cls: 'text-yellow-500' }
-                   : { label: 'Partial outage', cls: 'text-red-500' };
-  statusLabel.className = `text-sm font-medium ${statusObj.cls}`;
-  statusLabel.textContent = statusObj.label;
+  // Decide label based on explicit service.status first
+  let label = 'Unknown';
+  let cls = 'text-gray-400';
+  if (service.status === 'online') {
+    label = 'Operational'; cls = 'text-green-500';
+  } else if (service.status === 'degraded') {
+    label = 'Degraded'; cls = 'text-yellow-500';
+  } else if (service.status === 'offline') {
+    label = 'Partial outage'; cls = 'text-red-500';
+  } else {
+    label = 'Unknown'; cls = 'text-gray-400';
+  }
+  statusLabel.className = `text-sm font-medium ${cls}`;
+  statusLabel.textContent = label;
 
   header.appendChild(left);
   header.appendChild(statusLabel);
@@ -323,4 +333,3 @@ subscribeBtn.addEventListener('click', () => {
 // initial load + refresh
 fetchServices();
 setInterval(fetchServices, 5000);
-    
