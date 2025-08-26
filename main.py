@@ -440,16 +440,72 @@ async def monitor_loop():
 
 
 async def check_health_quick(client: httpx.AsyncClient, s: dict) -> dict:
-    """Chequeo rápido para setear online/offline y last_checked."""
+    """Chequeo rápido para setear online/offline/degraded y last_checked."""
     now = datetime.utcnow().isoformat() + "Z"
-    try:
-        r = await client.get(s["healthcheck_endpoint"], timeout=8.0)
-        if 200 <= r.status_code < 300:
-            s["status"] = "online"
-        else:
-            s["status"] = "offline"
+    endpoint = s.get("healthcheck_endpoint")
+    if not endpoint:
+        s["status"] = "unknown"
         s["last_checked"] = now
-    except Exception:
+        return s
+
+    try:
+        # Caso especial: supabase functions health format
+        if endpoint.rstrip("/").endswith("functions/v1/health"):
+            try:
+                r = await client.get(endpoint, timeout=8.0)
+            except Exception:
+                s["status"] = "offline"
+                s["last_checked"] = now
+                return s
+
+            if 200 <= r.status_code < 300:
+                try:
+                    payload = r.json()
+                except Exception:
+                    # no JSON -> consider as offline/unparsable
+                    s["status"] = "offline"
+                    s["last_checked"] = now
+                    return s
+
+                # Guardamos el JSON crudo para debug/UI
+                s["health_raw"] = payload
+
+                checks = payload.get("checks", {}) if isinstance(payload, dict) else {}
+                # Determinar si hay checks con `ok` y si alguno es False
+                any_checked = False
+                any_fail = False
+                if isinstance(checks, dict):
+                    for k, v in checks.items():
+                        if isinstance(v, dict) and ("ok" in v):
+                            any_checked = True
+                            if v.get("ok") is not True:
+                                any_fail = True
+                # Si tenemos subchecks con ok -> degraded si alguno falla, online si todos ok.
+                if any_checked:
+                    s["status"] = "degraded" if any_fail else "online"
+                else:
+                    # No había subchecks con `ok` -> unknown (no info suficiente)
+                    s["status"] = "unknown"
+                s["last_checked"] = now
+                return s
+            else:
+                s["status"] = "offline"
+                s["last_checked"] = now
+                return s
+
+        # Caso general (no special function)
+        try:
+            r = await client.get(endpoint, timeout=8.0)
+            if 200 <= r.status_code < 300:
+                s["status"] = "online"
+            else:
+                s["status"] = "offline"
+            s["last_checked"] = now
+        except Exception:
+            s["status"] = "offline"
+            s["last_checked"] = now
+    except Exception as e:
+        print("check_health_quick unexpected error:", e)
         s["status"] = "offline"
         s["last_checked"] = now
     return s
