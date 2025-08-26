@@ -301,11 +301,6 @@ async def get_data_source():
             return {"source": "supabase"}
     return {"source": "local"}
 
-@app.get("/sentry-debug")
-async def trigger_error():
-    division_by_zero = 1 / 0
-
-
 @app.post("/api/services", response_model=Service, status_code=201)
 async def add_service(svc: ServiceIn):
     """Agrega un servicio: intenta persistir en Supabase; si falla, lo guarda local + en pending."""
