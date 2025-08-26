@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import logging
 import time
 from datetime import datetime
 from typing import List, Optional
@@ -12,6 +13,8 @@ import sentry_sdk
 from fastapi import FastAPI, HTTPException
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+from sentry_sdk.integrations.logging import LoggingIntegration
+from sentry_sdk.integrations.fastapi import FastApiIntegration
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -23,7 +26,18 @@ SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 SENTRY_DSN = os.getenv("SENTRY_DSN")  # opcional
 
 if SENTRY_DSN:
-    sentry_sdk.init(dsn=SENTRY_DSN, traces_sample_rate=0.0,send_default_pii=True)
+    # Capturar breadcrumbs de logging (level) y enviar errores como eventos (event_level)
+    sentry_logging = LoggingIntegration(
+        level=logging.INFO,       # breadcrumbs: capturar info+ como breadcrumbs
+        event_level=logging.ERROR # enviar como evento los errores a partir de ERROR
+    )
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        send_default_pii=True
+    )
+else:
+    print("SENTRY_DSN no configurado; Sentry deshabilitado en este entorno.")
 
 SERVICES_FILE = "services.json"            # copia local canonical
 PENDING_FILE = "pending_inserts.json"      # fila de reintentos cuando supabase falle
@@ -201,14 +215,17 @@ async def supabase_get_services(client: httpx.AsyncClient) -> Optional[List[dict
         print("supabase_get_services error:", e)
         return None
 
-
 async def supabase_insert(table: str, payload: dict, client: httpx.AsyncClient) -> Optional[dict]:
-    """Intenta insertar un registro en la tabla supabase; devuelve la fila insertada (representation) o None."""
+    """Intenta insertar un registro en la tabla supabase; devuelve la fila insertada (representation) o None.
+    Reporta errores a Sentry si SENTRY_DSN está configurado.
+    """
     if not SUPABASE_URL or not SUPABASE_KEY:
         return None
+
     url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/{table}"
     try:
         resp = await client.post(url, headers=supabase_headers(), json=payload, timeout=SUPABASE_TIMEOUT)
+
         if 200 <= resp.status_code < 300:
             # Supabase devuelve un array de filas cuando return=representation
             try:
@@ -216,13 +233,47 @@ async def supabase_insert(table: str, payload: dict, client: httpx.AsyncClient) 
                 if isinstance(body, list) and len(body) > 0:
                     return body[0]
                 return body
-            except Exception:
+            except Exception as e_json:
+                print("supabase_insert: JSON parse error:", e_json)
+                if SENTRY_DSN:
+                    with sentry_sdk.push_scope() as scope:
+                        scope.set_extra("table", table)
+                        scope.set_extra("url", url)
+                        # no incluir payload completo para no filtrar secretos; solo claves
+                        scope.set_extra("payload_keys", list(payload.keys()) if isinstance(payload, dict) else None)
+                        sentry_sdk.capture_exception(e_json)
+                # devolvemos dic vacío para indicar insert OK pero sin cuerpo parseable
                 return {}
+
         else:
-            print(f"supabase_insert {table} failed:", resp.status_code, resp.text)
+            # Non-2xx: log + Sentry
+            resp_text = ""
+            try:
+                resp_text = resp.text
+            except Exception:
+                resp_text = "<could not read response text>"
+
+            snippet = resp_text[:1200]  # truncar para no enviar payload masivo
+            print(f"supabase_insert {table} failed: {resp.status_code} {snippet}")
+            if SENTRY_DSN:
+                with sentry_sdk.push_scope() as scope:
+                    scope.set_extra("table", table)
+                    scope.set_extra("url", url)
+                    scope.set_extra("status_code", resp.status_code)
+                    scope.set_extra("response_snippet", snippet)
+                    # solo las claves del payload para evitar fugas de secretos
+                    scope.set_extra("payload_keys", list(payload.keys()) if isinstance(payload, dict) else None)
+                    sentry_sdk.capture_message(f"supabase_insert failed for table {table}", level="error")
             return None
+
     except Exception as e:
         print("supabase_insert error:", e)
+        if SENTRY_DSN:
+            with sentry_sdk.push_scope() as scope:
+                scope.set_extra("table", table)
+                scope.set_extra("url", url)
+                scope.set_extra("payload_keys", list(payload.keys()) if isinstance(payload, dict) else None)
+                sentry_sdk.capture_exception(e)
         return None
 
 
