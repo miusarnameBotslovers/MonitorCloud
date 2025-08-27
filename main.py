@@ -26,6 +26,7 @@ from pydantic import BaseModel, HttpUrl, Field
 SUPABASE_URL = os.getenv("SUPABASE_URL")  # ej: https://xxxx.supabase.co
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 SENTRY_DSN = os.getenv("SENTRY_DSN")  # opcional
+SUPABASE_BEARER = os.getenv("SUPABASE_BEARER")  # opcional, para funciones protegidas
 
 if SENTRY_DSN:
     # Capturar breadcrumbs de logging (level) y enviar errores como eventos (event_level)
@@ -530,8 +531,13 @@ async def check_health_quick(client: httpx.AsyncClient, s: dict) -> dict:
         # Caso especial: supabase functions health format
         if endpoint.rstrip("/").endswith("functions/v1/health"):
             try:
+                token = os.getenv(SUPABASE_BEARER)
+                headers = {
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {token}",
+                }      
                 print(endpoint)
-                r = await client.get(endpoint, timeout=8.0)
+                r = await client.get(endpoint,headers=headers, timeout=8.0)
             except Exception:
                 s["status"] = "offline"
                 s["last_checked"] = now
