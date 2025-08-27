@@ -292,35 +292,56 @@ async def get_services():
             # fallback local
             return await read_services_local()
 
-        # Si usamos Supabase, buscamos daily_status de los últimos DEFAULT_DAYS días
         try:
-            # calcular start_day en zona TZ para alinear con cómo guardas 'day' en daily_status
+            # número de días que queremos en el historial (oldest -> newest)
             DEFAULT_DAYS = 30
+
+            # fechas en TZ para alinear con los 'day' guardados en daily_status (YYYY-MM-DD)
             tz = ZoneInfo(TZ)
             today_local = datetime.now(tz).date()
-            start_date = (today_local - timedelta(days=DEFAULT_DAYS - 1)).isoformat()  # YYYY-MM-DD
-            service_ids = [s.get("id") for s in services if s.get("id")]
-            daily_rows = await supabase_get_daily_statuses_for_services(client, service_ids, start_date) or []
+            start_date_obj = today_local - timedelta(days=DEFAULT_DAYS - 1)
+            start_date_iso = start_date_obj.isoformat()
 
-            # agrupar por service_id
-            rows_by_service = {}
+            # obtener daily_status desde la DB para todos los servicios
+            service_ids = [s.get("id") for s in services if s.get("id")]
+            daily_rows = await supabase_get_daily_statuses_for_services(client, service_ids, start_date_iso) or []
+
+            # construir mapa: rows_by_service[sid][day] = status_label
+            rows_by_service: dict = {}
             for r in daily_rows:
                 sid = r.get("service_id")
-                if not sid:
+                day = r.get("day")
+                if not sid or not day:
                     continue
-                rows_by_service.setdefault(sid, []).append(r)
+                rows_by_service.setdefault(sid, {})[day] = r.get("status_label")
 
-            # convertir cada grupo en el formato que el frontend espera:
-            # [{ "day": "YYYY-MM-DD", "status": "up" }, ...]
+            # helper para mapear service.status -> etiqueta diaria
+            def map_service_status_to_daily_label(svc_status: Optional[str]) -> str:
+                if svc_status == "online":
+                    return "up"
+                if svc_status == "degraded":
+                    return "degraded"
+                if svc_status == "offline":
+                    return "down"
+                return "unknown"
+
+            # construir history fijo de DEFAULT_DAYS por cada servicio (oldest -> newest)
             for s in services:
                 sid = s.get("id")
+                svc_map = rows_by_service.get(sid, {}) if sid else {}
                 hist = []
-                if sid and sid in rows_by_service:
-                    for r in rows_by_service[sid]:
-                        # el campo en DB es status_label; lo mapearé tal cual
-                        hist.append({"day": r.get("day"), "status": r.get("status_label")})
-                # adjuntar history al objeto servicio (frontend busca service.history)
+                for i in range(DEFAULT_DAYS):
+                    d = start_date_obj + timedelta(days=i)
+                    day_str = d.isoformat()
+                    if day_str in svc_map:
+                        hist.append({"day": day_str, "status": svc_map[day_str]})
+                    elif day_str == today_local.isoformat():
+                        # para hoy, si no hay fila en daily_status, usamos el estado actual del servicio
+                        hist.append({"day": day_str, "status": map_service_status_to_daily_label(s.get("status"))})
+                    else:
+                        hist.append({"day": day_str, "status": "unknown"})
                 s["history"] = hist
+
         except Exception as e:
             # no bloquear la respuesta de services si hay error en daily_status
             print("Error fetching/attaching daily_status history:", e)
