@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import httpx
 import sentry_sdk
+from typing import Any
 from fastapi import FastAPI, HTTPException
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -116,6 +117,7 @@ class Service(ServiceIn):
     id: str
     status: str = "unknown"
     last_checked: Optional[str] = None
+    history: Optional[List[dict]] = None
 
 
 # ---- Helpers: local file storage ----
