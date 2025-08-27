@@ -295,6 +295,7 @@ async def get_services():
         # Si usamos Supabase, buscamos daily_status de los últimos DEFAULT_DAYS días
         try:
             # calcular start_day en zona TZ para alinear con cómo guardas 'day' en daily_status
+            DEFAULT_DAYS = 30
             tz = ZoneInfo(TZ)
             today_local = datetime.now(tz).date()
             start_date = (today_local - timedelta(days=DEFAULT_DAYS - 1)).isoformat()  # YYYY-MM-DD
