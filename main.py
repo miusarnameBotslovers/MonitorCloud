@@ -281,13 +281,48 @@ async def supabase_insert(table: str, payload: dict, client: httpx.AsyncClient) 
 # ---- API Endpoints ----
 @app.get("/api/services", response_model=List[Service])
 async def get_services():
-    """Primero intenta leer de Supabase; si no está disponible, devuelve local services.json."""
+    """Primero intenta leer de Supabase; si no está disponible, devuelve local services.json.
+    Si usamos Supabase, adjuntamos un campo `history` por servicio con los últimos DEFAULT_DAYS registros de daily_status.
+    """
     async with httpx.AsyncClient() as client:
         services = await supabase_get_services(client)
-        if services is not None:
-            return services
-    # fallback local
-    return await read_services_local()
+        if services is None:
+            # fallback local
+            return await read_services_local()
+
+        # Si usamos Supabase, buscamos daily_status de los últimos DEFAULT_DAYS días
+        try:
+            # calcular start_day en zona TZ para alinear con cómo guardas 'day' en daily_status
+            tz = ZoneInfo(TZ)
+            today_local = datetime.now(tz).date()
+            start_date = (today_local - timedelta(days=DEFAULT_DAYS - 1)).isoformat()  # YYYY-MM-DD
+            service_ids = [s.get("id") for s in services if s.get("id")]
+            daily_rows = await supabase_get_daily_statuses_for_services(client, service_ids, start_date) or []
+
+            # agrupar por service_id
+            rows_by_service = {}
+            for r in daily_rows:
+                sid = r.get("service_id")
+                if not sid:
+                    continue
+                rows_by_service.setdefault(sid, []).append(r)
+
+            # convertir cada grupo en el formato que el frontend espera:
+            # [{ "day": "YYYY-MM-DD", "status": "up" }, ...]
+            for s in services:
+                sid = s.get("id")
+                hist = []
+                if sid and sid in rows_by_service:
+                    for r in rows_by_service[sid]:
+                        # el campo en DB es status_label; lo mapearé tal cual
+                        hist.append({"day": r.get("day"), "status": r.get("status_label")})
+                # adjuntar history al objeto servicio (frontend busca service.history)
+                s["history"] = hist
+        except Exception as e:
+            # no bloquear la respuesta de services si hay error en daily_status
+            print("Error fetching/attaching daily_status history:", e)
+
+        return services
 
 @app.get("/api/source")
 async def get_data_source():
@@ -574,6 +609,31 @@ async def recheck_services_now():
 
         print(f"Forced recheck completed for {len(updated_services)} services.")
 
+async def supabase_get_daily_statuses_for_services(client: httpx.AsyncClient, service_ids: List[str], start_day_iso: str) -> Optional[List[dict]]:
+    """
+    Obtiene filas de daily_status para los service_ids desde start_day_iso (YYYY-MM-DD) en adelante.
+    Devuelve una lista de filas daily_status.
+    """
+    if not SUPABASE_URL or not SUPABASE_KEY or not service_ids:
+        return None
+    base = f"{SUPABASE_URL.rstrip('/')}/rest/v1/daily_status"
+    # construir filtro in.(id1,id2,...)
+    ids_in = "(" + ",".join(service_ids) + ")"
+    params = [
+        ("service_id", f"in.{ids_in}"),
+        ("day", f"gte.{start_day_iso}"),
+        ("order", "day.asc")  # opcional: ordenar ascendente por día
+    ]
+    try:
+        r = await client.get(base, headers=supabase_headers(), params=params, timeout=SUPABASE_TIMEOUT)
+        if 200 <= r.status_code < 300:
+            return r.json()
+        else:
+            print("supabase_get_daily_statuses_for_services non-2xx:", r.status_code, r.text)
+            return None
+    except Exception as e:
+        print("supabase_get_daily_statuses_for_services error:", e)
+        return None
 
 async def hourly_checks_loop():
     """Cada hora hace GET y HEAD a cada servicio y guarda resultados (checks table)."""
