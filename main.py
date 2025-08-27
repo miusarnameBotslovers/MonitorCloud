@@ -453,7 +453,6 @@ async def delete_service(service_id: str):
 
 # ---- Health check helpers ----
 async def perform_check(method: str, url: str, client: httpx.AsyncClient) -> dict:
-    """Ejecuta request (GET/HEAD) al endpoint y devuelve resumen."""
     start = time.time()
     try:
         if method == "HEAD":
@@ -470,7 +469,6 @@ async def perform_check(method: str, url: str, client: httpx.AsyncClient) -> dic
 
 
 async def record_check_result(service_id: str, method: str, result: dict, client: httpx.AsyncClient):
-    """Guarda el resultado en supabase checks table o en pending."""
     row = {
         "id": str(uuid4()),
         "service_id": service_id,
@@ -490,7 +488,6 @@ async def record_check_result(service_id: str, method: str, result: dict, client
 
 # ---- monitor loops ----
 async def monitor_loop():
-    """Loop rápido que actualiza estado 'online'/'offline' por cada servicio según el health endpoint (cada POLL_INTERVAL)."""
     async with httpx.AsyncClient() as client:
         while True:
             try:
@@ -522,7 +519,6 @@ async def monitor_loop():
 
 
 async def check_health_quick(client: httpx.AsyncClient, s: dict) -> dict:
-    """Chequeo rápido para setear online/offline/degraded y last_checked."""
     now = datetime.utcnow().isoformat() + "Z"
     endpoint = s.get("healthcheck_endpoint")
     if not endpoint:
@@ -532,6 +528,7 @@ async def check_health_quick(client: httpx.AsyncClient, s: dict) -> dict:
 
     try:
         # Caso especial: supabase functions health format
+        print(endpoint)
         if endpoint.rstrip("/").endswith("functions/v1/health"):
             try:
                 r = await client.get(endpoint, timeout=8.0)
@@ -595,10 +592,6 @@ async def check_health_quick(client: httpx.AsyncClient, s: dict) -> dict:
 
 # ---- NUEVO: función que fuerza re-check (llamada por el root cuando sucede N hits) ----
 async def recheck_services_now():
-    """
-    Fuerza una comprobación rápida de todos los services y actualiza services.json.
-    También intenta parchear el estado en Supabase (y encola si falla) igual que monitor_loop.
-    """
     async with httpx.AsyncClient() as client:
         # preferir lista canonica de supabase si está disponible
         svc_from_supabase = await supabase_get_services(client)
@@ -634,10 +627,6 @@ async def recheck_services_now():
         print(f"Forced recheck completed for {len(updated_services)} services.")
 
 async def supabase_get_daily_statuses_for_services(client: httpx.AsyncClient, service_ids: List[str], start_day_iso: str) -> Optional[List[dict]]:
-    """
-    Obtiene filas de daily_status para los service_ids desde start_day_iso (YYYY-MM-DD) en adelante.
-    Devuelve una lista de filas daily_status.
-    """
     if not SUPABASE_URL or not SUPABASE_KEY or not service_ids:
         return None
     base = f"{SUPABASE_URL.rstrip('/')}/rest/v1/daily_status"
