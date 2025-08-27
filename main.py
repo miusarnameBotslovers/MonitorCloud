@@ -531,7 +531,7 @@ async def check_health_quick(client: httpx.AsyncClient, s: dict) -> dict:
         # Caso especial: supabase functions health format
         if endpoint.rstrip("/").endswith("functions/v1/health"):
             try:
-                token = os.getenv(SUPABASE_BEARER)
+                token = os.getenv("SUPABASE_BEARER")
                 headers = {
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {token}",
