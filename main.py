@@ -528,17 +528,20 @@ async def check_health_quick(client: httpx.AsyncClient, s: dict) -> dict:
 
     try:
         # Caso especial: supabase functions health format
-        print(endpoint)
         if endpoint.rstrip("/").endswith("functions/v1/health"):
             try:
+                print(endpoint)
                 r = await client.get(endpoint, timeout=8.0)
             except Exception:
                 s["status"] = "offline"
                 s["last_checked"] = now
                 return s
 
+            print(r.status_code)
             if 200 <= r.status_code < 300:
                 try:
+                    print(r)
+                    print(r.text)
                     payload = r.json()
                 except Exception:
                     # no JSON -> consider as offline/unparsable
