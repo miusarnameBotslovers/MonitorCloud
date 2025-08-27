@@ -1,10 +1,110 @@
 [
   {
-    "id": "1",
-    "name": "Supabase",
+    "id": "195c1d70-c5c6-411b-b26e-1658dd107743",
+    "name": "Gtp (Dev)",
+    "healthcheck_endpoint": "https://gpt-dev.botslovers.com/",
+    "service_url": "https://gpt-dev.botslovers.com",
+    "status": "offline",
+    "last_checked": "2025-08-27T10:03:11.764344Z",
+    "created_at": "2025-08-27T09:31:34.530863Z"
+  },
+  {
+    "id": "1eddd2c4-bcde-44aa-8589-c444e165c3ad",
+    "name": "Pdf Ingestor",
+    "healthcheck_endpoint": "https://pdf-ingestor.botslovers.com",
+    "service_url": "https://pdf-ingestor.botslovers.com",
     "status": "online",
+    "last_checked": "2025-08-27T10:03:08.664518Z",
+    "created_at": "2025-08-27T09:34:22.944751Z"
+  },
+  {
+    "id": "24b10566-f5f1-4906-82ff-27b86ec3671d",
+    "name": "Semantic Search (Dev)",
+    "healthcheck_endpoint": "https://semanticsearch-dev.botslovers.com/",
+    "service_url": "https://semanticsearch-dev.botslovers.com",
+    "status": "online",
+    "last_checked": "2025-08-27T10:03:11.287185Z",
+    "created_at": "2025-08-27T09:31:00.113791Z"
+  },
+  {
+    "id": "49abf5ba-7d9b-4564-aefe-cbf8664b5756",
+    "name": "Semantic Search",
+    "healthcheck_endpoint": "https://semantic-search.botslovers.com/",
+    "service_url": "https://semantic-search.botslovers.com",
+    "status": "online",
+    "last_checked": "2025-08-27T10:03:10.363636Z",
+    "created_at": "2025-08-27T09:26:28.953012Z"
+  },
+  {
+    "id": "641d77b6-90a3-451e-a00a-59c6ca593e72",
+    "name": "Gpt",
+    "healthcheck_endpoint": "https://gpt.botslovers.com",
+    "service_url": "https://gpt.botslovers.com",
+    "status": "online",
+    "last_checked": "2025-08-27T10:03:09.949971Z",
+    "created_at": "2025-08-27T09:26:09.381888Z"
+  },
+  {
+    "id": "7082813a-61b0-451f-8e0b-a66c5411c8f0",
+    "name": "Knowledge base (Dev)",
+    "healthcheck_endpoint": "https://knowledgebase-dev.botslovers.com",
+    "service_url": "https://knowledgebase-dev.botslovers.com/",
+    "status": "online",
+    "last_checked": "2025-08-27T10:03:10.847754Z",
+    "created_at": "2025-08-27T09:29:03.185383Z"
+  },
+  {
+    "id": "8cc392fb-b4f2-4970-84df-73b30795291a",
+    "name": "Semantic Search ( Lovi )",
+    "healthcheck_endpoint": "https://lovi-semanticsearch.botslovers.com/",
+    "service_url": "https://lovi-semanticsearch.botslovers.com",
+    "status": "online",
+    "last_checked": "2025-08-27T10:03:09.134783Z",
+    "created_at": "2025-08-27T09:35:36.901647Z"
+  },
+  {
+    "id": "8ec2791a-4359-481e-ba55-85c97d3708e2",
+    "name": "Crawler",
+    "healthcheck_endpoint": "https://lovi-crawler.botslovers.com/",
+    "service_url": "https://lovi-crawler.botslovers.com",
+    "status": "online",
+    "last_checked": "2025-08-27T10:03:12.63681Z",
+    "created_at": "2025-08-27T09:33:10.797312Z"
+  },
+  {
+    "id": "d29a64fc-50f3-4c26-87a8-9ecb4c292ea2",
+    "name": "Knowledge Base",
+    "healthcheck_endpoint": "https://knowledgebase.botslovers.com/",
+    "service_url": "https://knowledgebase.botslovers.com",
+    "status": "online",
+    "last_checked": "2025-08-27T10:03:12.193342Z",
+    "created_at": "2025-08-27T09:32:45.805853Z"
+  },
+  {
+    "id": "d31fe589-9786-4982-9475-ae0a53448056",
+    "name": "Supabase Services (Develop)",
+    "healthcheck_endpoint": "https://vditxnjbejitzkcfqzzv.supabase.co/functions/v1/health",
+    "service_url": "https://vditxnjbejitzkcfqzzv.supabase.co",
+    "status": "offline",
+    "last_checked": "2025-08-27T10:06:55.704831Z",
+    "created_at": "2025-08-26T19:39:00.062002Z"
+  },
+  {
+    "id": "dbf9b110-695b-4c99-bd98-ff9cc90ca5e6",
+    "name": "Crawler (Dev)",
+    "healthcheck_endpoint": "https://lovi-crawler-dev.botslovers.com/",
+    "service_url": "https://lovi-crawler-dev.botslovers.com",
+    "status": "online",
+    "last_checked": "2025-08-27T10:03:08.20286Z",
+    "created_at": "2025-08-27T09:33:47.686441Z"
+  },
+  {
+    "id": "fb0fde48-9e58-4584-8fa9-a7007a1e57c6",
+    "name": "Supabase Services",
     "healthcheck_endpoint": "https://cloud.lovi.ai/functions/v1/health",
-    "service_url": "https://supabase.com",
-    "last_checked": "2025-08-25T16:01:08.693894Z"
+    "service_url": "https://cloud.lovi.ai",
+    "status": "offline",
+    "last_checked": "2025-08-27T10:06:55.706533Z",
+    "created_at": "2025-08-26T14:03:12.311744Z"
   }
 ]
