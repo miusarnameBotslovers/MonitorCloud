@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.fastapi import FastApiIntegration
+from fastapi import Query
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -324,6 +325,28 @@ async def add_service(svc: ServiceIn):
 
     return new_obj
 
+@app.post("/api/admin/aggregate", status_code=202)
+async def admin_aggregate(day: Optional[str] = Query(None, description="Formato YYYY-MM-DD. Si no se provee, se agrega el día anterior")):
+    """
+    Endpoint admin para forzar la agregación diaria para una fecha.
+    Usar ?day=2025-08-26 para crear la fila faltante.
+    """
+    try:
+        if day:
+            target_date = datetime.fromisoformat(day).date()
+        else:
+            # yesterday in TZ
+            tz = ZoneInfo(TZ)
+            now_local = datetime.now(tz)
+            target_date = (now_local - timedelta(days=1)).date()
+
+        async with httpx.AsyncClient() as client:
+            await aggregate_day_for_date(target_date, client)
+        return {"status": "ok", "day": target_date.isoformat()}
+    except Exception as e:
+        if SENTRY_DSN:
+            sentry_sdk.capture_exception(e)
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.put("/api/services/{service_id}", response_model=Service)
 async def update_service(service_id: str, svc: ServiceIn):
@@ -613,13 +636,15 @@ async def supabase_get_checks_for_service(client: httpx.AsyncClient, service_id:
     """
     if not SUPABASE_URL or not SUPABASE_KEY:
         return None
-    # filtro: service_id=eq.<id>&checked_at=gte.<start>&checked_at=lt.<end>
-    # nota: encodeamos los parámetros en la URL simple
     base = f"{SUPABASE_URL.rstrip('/')}/rest/v1/checks"
-    params = f"?service_id=eq.{service_id}&checked_at=gte.{start_iso}&checked_at=lt.{end_iso}"
-    url = base + params
+    # usamos params (lista de tuplas) para evitar problemas de encoding con las fechas ISO
+    params = [
+        ("service_id", f"eq.{service_id}"),
+        ("checked_at", f"gte.{start_iso}"),
+        ("checked_at", f"lt.{end_iso}")
+    ]
     try:
-        r = await client.get(url, headers=supabase_headers(), timeout=SUPABASE_TIMEOUT)
+        r = await client.get(base, headers=supabase_headers(), params=params, timeout=SUPABASE_TIMEOUT)
         if 200 <= r.status_code < 300:
             return r.json()
         else:
@@ -646,18 +671,15 @@ async def aggregate_day_for_date(target_date: datetime.date, client: httpx.Async
     Agrega los checks del día target_date (en TZ) para cada servicio y escribe en daily_status.
     target_date: objeto date (p.ej. yesterday).
     """
-    # calcular window en zona TZ y convertir a UTC ISO strings
     tz = ZoneInfo(TZ)
     start_local = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=tz)
     end_local = start_local + timedelta(days=1)
-    # convertir a UTC ISO (supabase guarda timestamps en UTC típicamente)
     start_utc = start_local.astimezone(ZoneInfo("UTC"))
     end_utc = end_local.astimezone(ZoneInfo("UTC"))
     start_iso = start_utc.isoformat()
     end_iso = end_utc.isoformat()
     print(f"Aggregating day {target_date.isoformat()} window UTC {start_iso} - {end_iso}")
 
-    # obtener lista de servicios (prefer supabase canonical, fallback local)
     services = []
     svc_from_supabase = await supabase_get_services(client)
     if svc_from_supabase is not None:
@@ -669,14 +691,10 @@ async def aggregate_day_for_date(target_date: datetime.date, client: httpx.Async
         sid = s.get("id")
         if not sid:
             continue
+        print(f"Aggregating service {sid} for day {target_date.isoformat()} (UTC window: {start_iso} - {end_iso})")
         checks = await supabase_get_checks_for_service(client, sid, start_iso, end_iso)
-        # si supabase no responde a la consulta, try fallback to locally stored checks (not implemented)
-        # asumimos que la tabla checks es la fuente canonical; si checks es None -> encolar pendiente
-        total = 0
-        success = 0
         if checks is None:
-            # si no pudimos leer checks desde supabase (supabase caído), encolamos una operación
-            # con meta mínima (registrar que falta agregación para ese servicio-día)
+            print(f"No checks returned (checks is None) for {sid} -> queued aggregate entry")
             entry = {
                 "op": "daily_aggregate",
                 "table": "daily_status",
@@ -695,32 +713,25 @@ async def aggregate_day_for_date(target_date: datetime.date, client: httpx.Async
             print(f"Supabase unreachable when aggregating checks for service {sid} on {target_date.isoformat()}: queued aggregate")
             continue
 
-        # compute counts
-        for c in checks:
-            total += 1
-            # Success field stored as boolean 'success' in checks row; or we infer from status_code
-            if c.get("success") is True:
-                success += 1
-            else:
-                # if explicit success False or missing, treat as failure
-                pass
+        # Ahora sí, contamos de forma segura
+        total = len(checks)
+        success = sum(1 for c in checks if c.get("success") is True)
+
+        print(f"Found {total} checks for service {sid} on {target_date.isoformat()}: success={success} total={total}")
 
         percent_up = None
         status_label = "unknown"
         if total > 0:
             percent_up = success / total
-            daily_status = decide_daily_label(percent_up)
-            status_label = daily_status
+            status_label = decide_daily_label(percent_up)
         else:
-            # sin checks -> unknown
             percent_up = None
             status_label = "unknown"
 
-        # preparar fila daily_status
         row = {
             "id": str(uuid4()),
             "service_id": sid,
-            "day": target_date.isoformat(),   # YYYY-MM-DD
+            "day": target_date.isoformat(),
             "percent_up": percent_up,
             "total_checks": total,
             "status_label": status_label,
@@ -729,7 +740,6 @@ async def aggregate_day_for_date(target_date: datetime.date, client: httpx.Async
 
         ins = await supabase_insert("daily_status", row, client)
         if ins is None:
-            # encolamos si supabase no pudo insertar
             await append_pending({"op": "insert", "table": "daily_status", "payload": row, "ts": datetime.utcnow().isoformat() + "Z"})
             print(f"Queued daily_status insert for service {sid} day {target_date.isoformat()}")
         else:
@@ -864,8 +874,8 @@ async def startup_event():
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    global monitor_task, hourly_task, sync_pending_task
-    for t in (monitor_task, hourly_task, sync_pending_task):
+    global monitor_task, hourly_task, sync_pending_task, daily_task
+    for t in (monitor_task, hourly_task, sync_pending_task, daily_task):
         if t:
             t.cancel()
             try:
