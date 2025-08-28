@@ -217,7 +217,7 @@ curl -X DELETE http://localhost:8000/api/services/<service_id>
 1. **Clonar repo**
 
 ```bash
-git clone <repo>
+git clone https://github.com/Botslovers-SL/MonitorCloud
 cd MonitorCloud
 ```
 
