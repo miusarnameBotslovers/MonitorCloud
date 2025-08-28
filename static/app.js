@@ -326,10 +326,6 @@ function renderServices(items) {
   });
 }
 
-subscribeBtn.addEventListener('click', () => {
-  alert('Aquí podrías abrir un modal para suscribirse a notificaciones (demo).');
-});
-
 // initial load + refresh
 fetchServices();
 setInterval(fetchServices, 5000);
