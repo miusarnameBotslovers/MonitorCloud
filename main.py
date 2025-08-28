@@ -536,18 +536,14 @@ async def check_health_quick(client: httpx.AsyncClient, s: dict) -> dict:
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {token}",
                 }      
-                print(endpoint)
                 r = await client.get(endpoint,headers=headers, timeout=8.0)
             except Exception:
                 s["status"] = "offline"
                 s["last_checked"] = now
                 return s
 
-            print(r.status_code)
             if 200 <= r.status_code < 300:
                 try:
-                    print(r)
-                    print(r.text)
                     payload = r.json()
                 except Exception:
                     # no JSON -> consider as offline/unparsable
