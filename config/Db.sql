@@ -32,3 +32,28 @@ CREATE TABLE IF NOT EXISTS daily_status (
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (service_id, day)        
 );
+
+-- tabla de incidentes
+CREATE TABLE IF NOT EXISTS incidents (
+id uuid PRIMARY KEY,
+service_id uuid REFERENCES services(id),
+title text,
+description text,
+status text,
+severity text,
+reporter text,
+metadata jsonb,
+created_at timestamptz DEFAULT now(),
+updated_at timestamptz DEFAULT now()
+);
+
+
+-- tabla de actualizaciones/comentarios del incidente
+CREATE TABLE IF NOT EXISTS incident_updates (
+id uuid PRIMARY KEY,
+incident_id uuid REFERENCES incidents(id) ON DELETE CASCADE,
+author text,
+body text,
+kind text,
+created_at timestamptz DEFAULT now()
+);
