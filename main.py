@@ -27,10 +27,8 @@ SUPABASE_URL = os.getenv("SUPABASE_URL")  # ej: https://xxxx.supabase.co
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 SENTRY_DSN = 'https://104b4873d7e3c74dc650d46c648ffb55@o1145282.ingest.us.sentry.io/4509909634056192'  # opcional
 SUPABASE_BEARER = os.getenv("SUPABASE_BEARER")  # opcional, para funciones protegidas
-SENTRY_AUTH_TOKEN = os.getenv("SENTRY_AUTH_TOKEN")  # token con project:read,event:read
-SENTRY_ORG = os.getenv("SENTRY_ORG")                # ejemplo: my-org
-SENTRY_PROJECT = os.getenv("SENTRY_PROJECT")        # ejemplo: my-project
-SENTRY_API_BASE = "https://sentry.io/api/0"
+TZ = "America/Bogota"   # zona para cortes diarios; cámbiala si necesitas otra
+EPS = 0.05
 
 if SENTRY_DSN:
     # Capturar breadcrumbs de logging (level) y enviar errores como eventos (event_level)
@@ -45,45 +43,6 @@ if SENTRY_DSN:
     )
 else:
     print("SENTRY_DSN no configurado; Sentry deshabilitado en este entorno.")
-
-def sentry_headers():
-    token = SENTRY_AUTH_TOKEN
-    if not token:
-        return {}
-    return {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/json",
-    }
-
-async def sentry_get_issues(client: httpx.AsyncClient, per_page: int = 20) -> Optional[List[dict]]:
-    """Devuelve lista de issues recientes (o None si no configurado)."""
-    if not SENTRY_AUTH_TOKEN or not SENTRY_ORG or not SENTRY_PROJECT:
-        return None
-    url = f"{SENTRY_API_BASE}/projects/{SENTRY_ORG}/{SENTRY_PROJECT}/issues/?limit={per_page}"
-    try:
-        r = await client.get(url, headers=sentry_headers(), timeout=SUPABASE_TIMEOUT)
-        if 200 <= r.status_code < 300:
-            return r.json()
-        print("sentry_get_issues non-2xx:", r.status_code, r.text[:1200])
-        return None
-    except Exception as e:
-        print("sentry_get_issues error:", e)
-        return None
-
-async def sentry_get_issue_events(client: httpx.AsyncClient, issue_id: str, per_page: int = 5) -> Optional[List[dict]]:
-    """Devuelve eventos de un issue específico."""
-    if not SENTRY_AUTH_TOKEN:
-        return None
-    url = f"{SENTRY_API_BASE}/issues/{issue_id}/events/?limit={per_page}"
-    try:
-        r = await client.get(url, headers=sentry_headers(), timeout=SUPABASE_TIMEOUT)
-        if 200 <= r.status_code < 300:
-            return r.json()
-        print("sentry_get_issue_events non-2xx:", r.status_code, r.text[:1200])
-        return None
-    except Exception as e:
-        print("sentry_get_issue_events error:", e)
-        return None
 
 SERVICES_FILE = "services.json"            # copia local canonical
 PENDING_FILE = "pending_inserts.json"      # fila de reintentos cuando supabase falle
@@ -322,36 +281,6 @@ async def supabase_insert(table: str, payload: dict, client: httpx.AsyncClient) 
                 scope.set_extra("payload_keys", list(payload.keys()) if isinstance(payload, dict) else None)
                 sentry_sdk.capture_exception(e)
         return None
-
-@app.get("/api/errors")
-async def get_errors(limit: int = Query(20, description="Número máximo de issues")):
-    """
-    Lista issues (errores) desde Sentry. Requiere SENTRY_AUTH_TOKEN, SENTRY_ORG y SENTRY_PROJECT.
-    """
-    async with httpx.AsyncClient() as client:
-        issues = await sentry_get_issues(client, per_page=limit)
-        if issues is None:
-            # devolver vacío para que frontend caiga a UI adecuada
-            return {"source": "sentry", "available": False, "errors": []}
-
-        # mapear solo campos útiles para la UI
-        out = []
-        for i in issues:
-            issue_id = i.get("id") or i.get("issue_id") or i.get("shortId") or i.get("groupID") or i.get("groupID")
-            # construir permalink seguro (no garantizado por API, así que lo construimos)
-            permalink = f"https://sentry.io/organizations/{SENTRY_ORG}/issues/{i.get('id')}/?project={SENTRY_PROJECT}"
-            out.append({
-                "id": i.get("id"),
-                "shortId": i.get("shortId"),
-                "title": i.get("title"),
-                "culprit": i.get("culprit"),
-                "firstSeen": i.get("firstSeen"),
-                "lastSeen": i.get("lastSeen"),
-                "count": i.get("count"),
-                "level": i.get("level"),
-                "permalink": permalink,
-            })
-        return {"source": "sentry", "available": True, "errors": out}
 
 @app.get("/api/errors/{issue_id}/events")
 async def get_error_events(issue_id: str, limit: int = Query(5, description="Número máximo de eventos por issue")):
