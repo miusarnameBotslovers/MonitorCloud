@@ -11,7 +11,7 @@ from uuid import uuid4
 import httpx
 import sentry_sdk
 from typing import Any
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException,Request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from sentry_sdk.integrations.logging import LoggingIntegration
@@ -21,6 +21,9 @@ from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, HttpUrl, Field
+
+INCIDENT_FAILS_THRESHOLD = int(os.getenv("INCIDENT_FAILS_THRESHOLD", "2"))
+INCIDENTS_FILE = "incidents.json"
 
 # CONFIG (usa variables de entorno)
 SUPABASE_URL = os.getenv("SUPABASE_URL")  # ej: https://xxxx.supabase.co
@@ -121,7 +124,27 @@ class Service(ServiceIn):
     status: str = "unknown"
     last_checked: Optional[str] = None
     history: Optional[List[dict]] = None
+    consecutive_failures: int = 0
+    active_incident_id: Optional[str] = None
 
+class IncidentIn(BaseModel):
+    service_id: Optional[str]
+    title: str
+    description: Optional[str] = None
+    severity: Optional[str] = "major"
+    reporter: Optional[str] = None
+
+class Incident(IncidentIn):
+    id: str
+    status: str = "open"
+    metadata: Optional[dict] = None
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+class IncidentUpdateIn(BaseModel):
+    author: Optional[str] = None
+    body: str
+    kind: Optional[str] = "note"
 
 # ---- Helpers: local file storage ----
 async def read_services_local() -> List[dict]:
@@ -160,6 +183,20 @@ async def append_pending(record: dict):
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, lambda: open(PENDING_FILE, "w", encoding="utf-8").write(json.dumps(data, indent=2, ensure_ascii=False)))
 
+async def read_incidents_local() -> List[dict]:
+    if not os.path.exists(INCIDENTS_FILE):
+        return []
+    async with lock:
+        loop = asyncio.get_event_loop()
+        content = await loop.run_in_executor(None, lambda: open(INCIDENTS_FILE, "r", encoding="utf-8").read())
+        if not content:
+            return []
+        return json.loads(content)
+
+async def write_incidents_local(items: List[dict]):
+    async with lock:
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(None, lambda: open(INCIDENTS_FILE, "w", encoding="utf-8").write(json.dumps(items, indent=2, ensure_ascii=False)))
 
 async def pop_pending_all() -> List[dict]:
     """Lee y devuelve todos los pendientes (sin eliminarlos automáticamente)."""
@@ -281,6 +318,59 @@ async def supabase_insert(table: str, payload: dict, client: httpx.AsyncClient) 
                 scope.set_extra("payload_keys", list(payload.keys()) if isinstance(payload, dict) else None)
                 sentry_sdk.capture_exception(e)
         return None
+
+async def create_incident_for_service(client: httpx.AsyncClient, service: dict, reason: str) -> Optional[str]:
+    inc_id = str(uuid4())
+    payload = {
+        "id": inc_id,
+        "service_id": service.get("id"),
+        "title": f"{service.get('name')} reported as {service.get('status')}",
+        "description": reason,
+        "status": "open",
+        "severity": "major",
+        "reporter": "system",
+        "metadata": {"detected_at": datetime.utcnow().isoformat() + "Z"},
+        "created_at": datetime.utcnow().isoformat() + "Z",
+        "updated_at": datetime.utcnow().isoformat() + "Z",
+    }
+
+    ins = await supabase_insert("incidents", payload, client)
+    if ins is None:
+        # supabase no disponible -> encolar y escribir local
+        await append_pending({"op": "insert", "table": "incidents", "payload": payload, "ts": datetime.utcnow().isoformat() + "Z"})
+        local = await read_incidents_local()
+        local.append(payload)
+        await write_incidents_local(local)
+        return inc_id
+    else:
+        return ins.get("id") if isinstance(ins, dict) else inc_id
+
+async def close_incident(client: httpx.AsyncClient, incident_id: str, note: Optional[str] = None):
+    if not incident_id:
+        return
+    patch = {"status": "resolved", "updated_at": datetime.utcnow().isoformat() + "Z"}
+    try:
+        url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/incidents?id=eq.{incident_id}"
+        r = await client.patch(url, headers=supabase_headers(), json=patch, timeout=SUPABASE_TIMEOUT)
+        if not (200 <= r.status_code < 300):
+            await append_pending({"op": "update", "table": "incidents", "id": incident_id, "payload": patch, "ts": datetime.utcnow().isoformat() + "Z"})
+
+        # registrar update en incident_updates
+        update_row = {"id": str(uuid4()), "incident_id": incident_id, "author": "system", "body": note or "Auto-resolved by monitors", "kind": "status_change", "created_at": datetime.utcnow().isoformat() + "Z"}
+        ins2 = await supabase_insert("incident_updates", update_row, client)
+        if ins2 is None:
+            await append_pending({"op": "insert", "table": "incident_updates", "payload": update_row, "ts": datetime.utcnow().isoformat() + "Z"})
+            # local fallback: update incidents.json
+            local = await read_incidents_local()
+            for inc in local:
+                if inc.get("id") == incident_id:
+                    inc["status"] = "resolved"
+                    inc.setdefault("updates", []).append(update_row)
+            await write_incidents_local(local)
+    except Exception as e:
+        print("close_incident error:", e)
+        await append_pending({"op": "update", "table": "incidents", "id": incident_id, "payload": patch, "ts": datetime.utcnow().isoformat() + "Z"})
+
 
 @app.get("/api/errors/{issue_id}/events")
 async def get_error_events(issue_id: str, limit: int = Query(5, description="Número máximo de eventos por issue")):
@@ -430,6 +520,136 @@ async def admin_aggregate(day: Optional[str] = Query(None, description="Formato 
         if SENTRY_DSN:
             sentry_sdk.capture_exception(e)
         raise HTTPException(status_code=500, detail=str(e))
+
+def _is_internal_request(request: Request) -> bool:
+    """
+    Check headers for an internal token. We accept:
+      - Authorization: Bearer <token>
+      - X-Internal-Token: <token>
+    Token is compared against SUPABASE_BEARER (if set) or SUPABASE_KEY as fallback.
+    """
+    token = None
+    auth = request.headers.get("authorization")
+    if auth:
+        parts = auth.split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            token = parts[1].strip()
+    if not token:
+        token = request.headers.get("x-internal-token")
+    if not token:
+        return False
+    expected = SUPABASE_BEARER or SUPABASE_KEY or ""
+    return bool(expected) and token == expected
+
+@app.post("/api/incidents", response_model=Incident, status_code=201)
+async def create_incident(inc_in: IncidentIn, request: Request):
+    if not _is_internal_request(request):
+        raise HTTPException(status_code=403, detail="Manual incident creation via the public UI is disabled.")
+    raise_on_forbidden = True
+    new_id = str(uuid4())
+    payload = {"id": new_id, "service_id": inc_in.service_id, "title": inc_in.title, "description": inc_in.description, "status": "open", "severity": inc_in.severity, "reporter": inc_in.reporter, "metadata": {}, "created_at": datetime.utcnow().isoformat() + "Z", "updated_at": datetime.utcnow().isoformat() + "Z"}
+    async with httpx.AsyncClient() as client:
+        ins = await supabase_insert("incidents", payload, client)
+        if ins is None:
+            await append_pending({"op": "insert", "table": "incidents", "payload": payload, "ts": datetime.utcnow().isoformat() + "Z"})
+            local = await read_incidents_local()
+            local.append(payload)
+            await write_incidents_local(local)
+    return {**payload}
+
+@app.get("/api/incidents", response_model=List[Incident])
+async def list_incidents(status: Optional[str] = Query(None), service_id: Optional[str] = Query(None)):
+    async with httpx.AsyncClient() as client:
+        if await supabase_is_available(client):
+            base = f"{SUPABASE_URL.rstrip('/')}/rest/v1/incidents?select=*"
+            params = []
+            if status:
+                params.append(("status", f"eq.{status}"))
+            if service_id:
+                params.append(("service_id", f"eq.{service_id}"))
+            r = await client.get(base, headers=supabase_headers(), params=params or None, timeout=SUPABASE_TIMEOUT)
+            if 200 <= r.status_code < 300:
+                return r.json()
+            else:
+                print("list_incidents supabase non-2xx:", r.status_code)
+        local = await read_incidents_local()
+        if status:
+            local = [i for i in local if i.get("status") == status]
+        if service_id:
+            local = [i for i in local if i.get("service_id") == service_id]
+        return local
+
+@app.get("/api/incidents/{incident_id}")
+async def get_incident(incident_id: str):
+    async with httpx.AsyncClient() as client:
+        if await supabase_is_available(client):
+            base = f"{SUPABASE_URL.rstrip('/')}/rest/v1/incidents?id=eq.{incident_id}&select=*"
+            r = await client.get(base, headers=supabase_headers(), timeout=SUPABASE_TIMEOUT)
+            if 200 <= r.status_code < 300:
+                rows = r.json()
+                if rows:
+                    inc = rows[0]
+                    ur = await client.get(f"{SUPABASE_URL.rstrip('/')}/rest/v1/incident_updates?incident_id=eq.{incident_id}&order=created_at.asc", headers=supabase_headers(), timeout=SUPABASE_TIMEOUT)
+                    if 200 <= ur.status_code < 300:
+                        inc["updates"] = ur.json()
+                    return inc
+        local = await read_incidents_local()
+        for inc in local:
+            if inc.get("id") == incident_id:
+                return inc
+    raise HTTPException(404, "Incident not found")
+
+@app.post("/api/incidents/{incident_id}/updates", status_code=201)
+async def add_incident_update(incident_id: str, upd: IncidentUpdateIn, request: Request):
+    if not _is_internal_request(request):
+        raise HTTPException(status_code=403, detail="Manual incident updates via the public UI are disabled.")
+    row = {"id": str(uuid4()), "incident_id": incident_id, "author": upd.author, "body": upd.body, "kind": upd.kind, "created_at": datetime.utcnow().isoformat() + "Z"}
+    async with httpx.AsyncClient() as client:
+        ins = await supabase_insert("incident_updates", row, client)
+        if ins is None:
+            await append_pending({"op": "insert", "table": "incident_updates", "payload": row, "ts": datetime.utcnow().isoformat() + "Z"})
+            local = await read_incidents_local()
+            for inc in local:
+                if inc.get("id") == incident_id:
+                    inc.setdefault("updates", []).append(row)
+            await write_incidents_local(local)
+        # si la update es cambio de estado, intentar patch en incidents
+        if upd.kind == "status_change" and upd.body:
+            status = None
+            if "resolved" in upd.body.lower():
+                status = "resolved"
+            elif "ack" in upd.body.lower() or "acknowledge" in upd.body.lower():
+                status = "acknowledged"
+            if status:
+                try:
+                    url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/incidents?id=eq.{incident_id}"
+                    patch = {"status": status, "updated_at": datetime.utcnow().isoformat() + "Z"}
+                    r = await client.patch(url, headers=supabase_headers(), json=patch, timeout=SUPABASE_TIMEOUT)
+                    if not (200 <= r.status_code < 300):
+                        await append_pending({"op": "update", "table": "incidents", "id": incident_id, "payload": patch, "ts": datetime.utcnow().isoformat() + "Z"})
+                except Exception:
+                    await append_pending({"op": "update", "table": "incidents", "id": incident_id, "payload": patch, "ts": datetime.utcnow().isoformat() + "Z"})
+    return row
+
+@app.put("/api/incidents/{incident_id}")
+async def update_incident(incident_id: str, inc_in: IncidentIn):
+    patch = {"title": inc_in.title, "description": inc_in.description, "severity": inc_in.severity, "reporter": inc_in.reporter, "updated_at": datetime.utcnow().isoformat() + "Z"}
+    async with httpx.AsyncClient() as client:
+        if SUPABASE_URL and SUPABASE_KEY:
+            try:
+                url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/incidents?id=eq.{incident_id}"
+                r = await client.patch(url, headers=supabase_headers(), json=patch, timeout=SUPABASE_TIMEOUT)
+                if not (200 <= r.status_code < 300):
+                    await append_pending({"op": "update", "table": "incidents", "id": incident_id, "payload": patch, "ts": datetime.utcnow().isoformat() + "Z"})
+            except Exception:
+                await append_pending({"op": "update", "table": "incidents", "id": incident_id, "payload": patch, "ts": datetime.utcnow().isoformat() + "Z"})
+        else:
+            local = await read_incidents_local()
+            for i, inc in enumerate(local):
+                if inc.get("id") == incident_id:
+                    local[i].update(patch)
+            await write_incidents_local(local)
+    return {"status": "ok"}
 
 @app.put("/api/services/{service_id}", response_model=Service)
 async def update_service(service_id: str, svc: ServiceIn):
@@ -615,6 +835,31 @@ async def check_health_quick(client: httpx.AsyncClient, s: dict) -> dict:
         print("check_health_quick unexpected error:", e)
         s["status"] = "offline"
         s["last_checked"] = now
+    s.setdefault("consecutive_failures", 0)
+    s.setdefault("active_incident_id", None)
+
+    if s.get("status") != "online":
+        s["consecutive_failures"] = s.get("consecutive_failures", 0) + 1
+    else:
+        # recovered -> reset contador y cerrar incidente si existía
+        s["consecutive_failures"] = 0
+        if s.get("active_incident_id"):
+            try:
+                await close_incident(client, s.get("active_incident_id"), note=f"Service recovered at {now}")
+            except Exception as e:
+                print("Error closing incident on recovery:", e)
+            finally:
+                s["active_incident_id"] = None
+
+    # crear incidente si se alcanza threshold y no existe incidente activo
+    if s.get("consecutive_failures", 0) >= INCIDENT_FAILS_THRESHOLD and not s.get("active_incident_id"):
+        reason = f"Detected {s.get('consecutive_failures')} consecutive failures (threshold={INCIDENT_FAILS_THRESHOLD}). Last known status: {s.get('status')}"
+        try:
+            inc_id = await create_incident_for_service(client, s, reason)
+            s["active_incident_id"] = inc_id
+            s["last_incident_created_at"] = datetime.utcnow().isoformat() + "Z"
+        except Exception as e:
+            print("Error creating incident:", e)
     return s
 
 
@@ -645,12 +890,12 @@ async def recheck_services_now():
             for s in updated_services:
                 try:
                     url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/services?id=eq.{s['id']}"
-                    patch_body = {"status": s.get("status"), "last_checked": s.get("last_checked")}
+                    patch_body = {"status": s.get("status"), "last_checked": s.get("last_checked"), "consecutive_failures": s.get("consecutive_failures", 0), "active_incident_id": s.get("active_incident_id")}
                     r = await client.patch(url, headers=supabase_headers(), json=patch_body, timeout=SUPABASE_TIMEOUT)
                     if not (200 <= r.status_code < 300):
                         await append_pending({"op": "update", "table": "services", "id": s["id"], "payload": patch_body, "ts": datetime.utcnow().isoformat() + "Z"})
                 except Exception:
-                    await append_pending({"op": "update", "table": "services", "id": s["id"], "payload": {"status": s.get("status"), "last_checked": s.get("last_checked")}, "ts": datetime.utcnow().isoformat() + "Z"})
+                    await append_pending({"op": "update", "table": "services", "id": s["id"], "payload": {"status": s.get("status"), "last_checked": s.get("last_checked"), "consecutive_failures": s.get("consecutive_failures", 0), "active_incident_id": s.get("active_incident_id")}, "ts": datetime.utcnow().isoformat() + "Z"})
 
         print(f"Forced recheck completed for {len(updated_services)} services.")
 
