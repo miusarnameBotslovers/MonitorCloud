@@ -4,6 +4,7 @@
 const servicesList = document.getElementById('servicesList');
 const globalBanner = document.getElementById('globalBanner');
 const subscribeBtn = document.getElementById('subscribeBtn');
+const errorsList = document.getElementById('errorsList');
 
 // ------------------ Helpers para el badge (sin cambios) ------------------
 function ensureSourceBadge() {
@@ -53,6 +54,94 @@ function setSourceBadge(source, hasData) {
     badge.textContent = 'Source unknown';
     badge.title = 'Fuente desconocida.';
   }
+}
+
+function createErrorCard(issue) {
+  const card = document.createElement('div');
+  card.className = 'border rounded-md p-3 bg-white shadow-sm';
+
+  const title = document.createElement('div');
+  title.className = 'font-medium text-sm text-gray-800';
+  title.textContent = issue.title || 'Sin título';
+
+  const meta = document.createElement('div');
+  meta.className = 'text-xs text-gray-500 mt-1';
+  meta.textContent = `${issue.shortId ? issue.shortId + ' · ' : ''}${issue.count || 0} occurrences · ${issue.level || ''}`;
+
+  const times = document.createElement('div');
+  times.className = 'text-xs text-gray-400 mt-1';
+  times.textContent = `Primera: ${issue.firstSeen || '—'} · Última: ${issue.lastSeen || '—'}`;
+
+  const actions = document.createElement('div');
+  actions.className = 'mt-2 flex items-center space-x-2';
+
+  const open = document.createElement('a');
+  open.href = issue.permalink || '#';
+  open.target = '_blank';
+  open.rel = 'noopener noreferrer';
+  open.textContent = 'Abrir en Sentry';
+  open.className = 'underline text-sm';
+
+  const detailsBtn = document.createElement('button');
+  detailsBtn.textContent = 'Ver eventos';
+  detailsBtn.className = 'text-sm underline';
+  detailsBtn.onclick = async () => {
+    detailsBtn.disabled = true;
+    const resp = await fetch(`/api/errors/${issue.id}/events`);
+    if (!resp.ok) {
+      alert('No se pudieron cargar eventos');
+      detailsBtn.disabled = false;
+      return;
+    }
+    const json = await resp.json();
+    if (!json.available || !Array.isArray(json.events) || json.events.length === 0) {
+      alert('No hay eventos disponibles.');
+      detailsBtn.disabled = false;
+      return;
+    }
+    // mostrar en modal simple (alert por simplicidad) o render inline
+    const txt = json.events.map(e => `${e.timestamp || e.event_id}\n${e.message || JSON.stringify(e)}\n---`).join('\n');
+    // para prototipo: usar window.alert; reemplázalo por modal bonito si quieres
+    alert(txt);
+    detailsBtn.disabled = false;
+  };
+
+  actions.appendChild(open);
+  actions.appendChild(detailsBtn);
+
+  card.appendChild(title);
+  card.appendChild(meta);
+  card.appendChild(times);
+  card.appendChild(actions);
+  return card;
+}
+
+async function fetchErrors() {
+  try {
+    const res = await fetch('/api/errors');
+    if (!res.ok) throw new Error('no ok');
+    const json = await res.json();
+    if (!json.available) {
+      errorsList.innerHTML = '<div class="p-3 bg-white rounded-md text-sm text-gray-500">Sentry no disponible o sin configuración.</div>';
+      return;
+    }
+    renderErrors(json.errors || []);
+  } catch (err) {
+    console.warn('fetchErrors error', err);
+    errorsList.innerHTML = '<div class="p-3 bg-white rounded-md text-sm text-red-500">Error cargando errores de Sentry.</div>';
+  }
+}
+
+function renderErrors(items) {
+  if (!errorsList) return;
+  errorsList.innerHTML = '';
+  if (!items || items.length === 0) {
+    errorsList.innerHTML = '<div class="p-3 bg-white rounded-md text-sm text-gray-500">No hay errores recientes.</div>';
+    return;
+  }
+  items.forEach(i => {
+    errorsList.appendChild(createErrorCard(i));
+  });
 }
 
 // ------------------ Fecha legible ------------------
@@ -328,4 +417,6 @@ function renderServices(items) {
 
 // initial load + refresh
 fetchServices();
+fetchErrors();
 setInterval(fetchServices, 5000);
+setInterval(fetchErrors, 30 * 1000);

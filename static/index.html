@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="es">
+
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -9,6 +10,7 @@
   <!-- Tailwind Play CDN (rápido para prototipos) -->
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
+
 <body class="bg-gray-50 text-gray-800">
   <div class="max-w-4xl mx-auto py-12 px-6" id="app">
     <!-- Header -->
@@ -17,7 +19,7 @@
         <div class="w-12 h-12">
           <!-- Coloca el logo en: static/assets/images/lovi_azul_icono.png -->
           <img id="logo" src="/static/assets/images/lovi_azul_icono.png" alt="Logo"
-               class="w-full h-full object-contain block" onerror="this.style.display='none'"/>
+            class="w-full h-full object-contain block" onerror="this.style.display='none'" />
         </div>
         <div class="text-2xl font-bold">Lovi<span class="text-gray-400">-status</span></div>
       </div>
@@ -37,12 +39,20 @@
       </div>
     </section>
 
+    <section class="mt-8">
+      <h2 class="text-lg font-semibold mb-4">Errores (Sentry)</h2>
+      <div id="errorsList" class="space-y-3">
+        <!-- cards de errores inyectados -->
+      </div>
+    </section>
+
     <!-- small footer / credits -->
     <footer class="mt-8 text-sm text-gray-500">
-      <div>Made with ❤️ — Botslovers S.L.</div>
+      <div>Made with ❤️ — Botsloverss S.L.</div>
     </footer>
   </div>
 
   <script src="/static/app.js"></script>
 </body>
+
 </html>
