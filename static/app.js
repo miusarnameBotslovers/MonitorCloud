@@ -354,11 +354,68 @@ function renderIncidents(items) {
     // No actions in read-only UI
     const actions = document.createElement('div');
     actions.className = 'flex items-center space-x-2';
-    // Optionally show a disabled indicator if incident is modifiable elsewhere:
-    const readonlyBadge = document.createElement('div');
-    readonlyBadge.className = 'text-xs px-2 py-1 rounded bg-gray-200 text-gray-600';
-    readonlyBadge.textContent = 'Read-only';
-    actions.appendChild(readonlyBadge);
+
+    // dynamic badge based on last update.kind (or fallback "Read-only")
+    const badge = document.createElement('div');
+    badge.className = 'text-xs px-2 py-1 rounded whitespace-nowrap';
+    badge.textContent = 'Read-only';
+    // default styles (equivalente a bg-gray-200 text-gray-600)
+    badge.style.backgroundColor = '#E5E7EB';
+    badge.style.color = '#4B5563';
+
+    // if there are updates, take the last one and try to normalize its kind
+    if (Array.isArray(inc.updates) && inc.updates.length > 0) {
+      const last = inc.updates[inc.updates.length - 1];
+      // prefer last.kind but fallback to body if kind missing; normalize whitespace
+      let kindRaw = (last.kind || last.body || '').toString().trim().replace(/\s+/g, ' ');
+      // show the original raw string on hover if present
+      if (kindRaw) badge.title = kindRaw;
+
+      const k = kindRaw.toLowerCase();
+
+      // heurísticos para mapear variantes a uno de los 5 estados esperados
+      let norm = null;
+      if (/invest/i.test(k)) norm = 'Investigating';
+      else if (/monitor/i.test(k)) norm = 'Monitoring';
+      else if (/resolv/i.test(k)) norm = 'Resolved';
+      else if (/ident/i.test(k)) norm = 'Identified';
+      else if (/update/i.test(k)) norm = 'Update';
+
+      if (norm) {
+        badge.textContent = norm;
+        switch (norm) {
+          case 'Investigating':
+            // amarillo / texto oscuro
+            badge.style.backgroundColor = '#FBBF24';
+            badge.style.color = '#1F2937';
+            break;
+          case 'Monitoring':
+            // azul / texto blanco
+            badge.style.backgroundColor = '#60A5FA';
+            badge.style.color = '#FFFFFF';
+            break;
+          case 'Resolved':
+            // verde / texto blanco
+            badge.style.backgroundColor = '#34D399';
+            badge.style.color = '#FFFFFF';
+            break;
+          case 'Identified':
+            // morado / texto blanco
+            badge.style.backgroundColor = '#8B5CF6';
+            badge.style.color = '#FFFFFF';
+            break;
+          case 'Update':
+            // gris oscuro / texto blanco
+            badge.style.backgroundColor = '#6B7280';
+            badge.style.color = '#FFFFFF';
+            break;
+          default:
+            break;
+        }
+      }
+    }
+
+    actions.appendChild(badge);
 
     top.appendChild(left);
     top.appendChild(actions);
@@ -394,16 +451,16 @@ function quickResolve(incidentId) {
 // create incident form behaviors - remove/hide in read-only UI
 if (incidentForm) {
   // hide the form if present
-  try { incidentForm.classList.add('hidden'); } catch (e) {}
+  try { incidentForm.classList.add('hidden'); } catch (e) { }
 }
 if (openIncidentFormBtn) {
   openIncidentFormBtn.style.display = 'none';
 }
 if (incCreateBtn) {
-  incCreateBtn?.removeEventListener?.('click', () => {});
+  incCreateBtn?.removeEventListener?.('click', () => { });
 }
 if (incCancelBtn) {
-  incCancelBtn?.removeEventListener?.('click', () => {});
+  incCancelBtn?.removeEventListener?.('click', () => { });
 }
 
 // ---------- initial load + intervals ----------
