@@ -290,11 +290,36 @@ function renderServices(items) {
 }
 
 // ---------- Incidents handling (READ-ONLY in UI) ----------
+// reemplaza fetchIncidents() por esta versión
 async function fetchIncidents() {
   try {
     const res = await fetch('/api/incidents');
     if (!res.ok) throw new Error('no incidents');
     const data = await res.json();
+
+    // Si los items ya traen updates, render normal
+    const needsDetails = data.filter(i => !Array.isArray(i.updates) || i.updates.length === 0).slice(0, 30);
+    if (needsDetails.length > 0) {
+      // Haz fetch de detalles para cada incidente (paralelo pero limitado a 30)
+      const detailPromises = needsDetails.map(i =>
+        fetch(`/api/incidents/${encodeURIComponent(i.id)}`)
+          .then(r => r.ok ? r.json() : null)
+          .catch(() => null)
+      );
+      const details = await Promise.allSettled(detailPromises);
+      // mezclar updates devueltos (si hay)
+      details.forEach((d, idx) => {
+        if (d.status === 'fulfilled' && d.value) {
+          const id = needsDetails[idx].id;
+          const full = d.value;
+          const pos = data.findIndex(x => x.id === id);
+          if (pos !== -1) {
+            data[pos].updates = full.updates || data[pos].updates || [];
+          }
+        }
+      });
+    }
+
     renderIncidents(data);
   } catch (err) {
     incidentsList.innerHTML = `<div class="p-3 text-sm text-gray-500">No hay incidents (o backend no responde).</div>`;
