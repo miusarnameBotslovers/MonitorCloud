@@ -27,9 +27,9 @@ SUPABASE_URL = os.getenv("SUPABASE_URL")  # ej: https://xxxx.supabase.co
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 SENTRY_DSN = 'https://104b4873d7e3c74dc650d46c648ffb55@o1145282.ingest.us.sentry.io/4509909634056192'  # opcional
 SUPABASE_BEARER = os.getenv("SUPABASE_BEARER")  # opcional, para funciones protegidas
-SENTRY_AUTH_TOKEN = os.getenv("SENTRY_AUTH_TOKEN")  # token con project:read,event:read
-SENTRY_ORG = os.getenv("SENTRY_ORG")                # ejemplo: my-org
-SENTRY_PROJECT = os.getenv("SENTRY_PROJECT")        # ejemplo: my-project
+SENTRY_AUTH_TOKEN = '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'  # token con project:read,event:read
+SENTRY_ORG = 'botslovers-sl'            # ejemplo: my-org
+SENTRY_PROJECT = 'status-page'        # ejemplo: my-project
 SENTRY_API_BASE = "https://sentry.io/api/0"
 
 if SENTRY_DSN:
@@ -793,9 +793,6 @@ async def hourly_checks_loop():
                 if SENTRY_DSN:
                     sentry_sdk.capture_exception(e)
             await asyncio.sleep(HOURLY_INTERVAL)
-
-TZ = "America/Bogota"   # zona para cortes diarios; cámbiala si necesitas otra
-EPS = 0.05
 
 # ---------------- Daily aggregation (ponderado) ----------------
 TZ = "America/Bogota"   # zona para cortes diarios; cámbiala si necesitas otra
