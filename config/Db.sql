@@ -1,7 +1,7 @@
  CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TABLE IF NOT EXISTS services (
-  id uuid PRIMARY KEY,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name text NOT NULL,
   healthcheck_endpoint text NOT NULL,
   service_url text,
@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS services (
 );
 
 CREATE TABLE IF NOT EXISTS checks (
-  id uuid PRIMARY KEY,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   service_id uuid NOT NULL REFERENCES services(id) ON DELETE CASCADE,
   method text NOT NULL,            
   status_code integer,             
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS checks (
 );
 
 CREATE TABLE IF NOT EXISTS daily_status (
-  id uuid PRIMARY KEY,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   service_id uuid NOT NULL REFERENCES services(id) ON DELETE CASCADE,
   day date NOT NULL,               
   percent_up double precision,     
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS daily_status (
 
 -- tabla de incidentes
 CREATE TABLE IF NOT EXISTS incidents (
-id uuid PRIMARY KEY,
+id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 service_id uuid REFERENCES services(id),
 title text,
 description text,
@@ -50,7 +50,7 @@ updated_at timestamptz DEFAULT now()
 
 -- tabla de actualizaciones/comentarios del incidente
 CREATE TABLE IF NOT EXISTS incident_updates (
-id uuid PRIMARY KEY,
+id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 incident_id uuid REFERENCES incidents(id) ON DELETE CASCADE,
 author text,
 body text,
