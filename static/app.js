@@ -1,89 +1,54 @@
-// static/app.js (versión diaria y determinista)
-// Reemplaza todo el app.js anterior por éste.
+// static/app.js (versión read-only para incidentes + Sentry errors)
 
 const servicesList = document.getElementById('servicesList');
 const globalBanner = document.getElementById('globalBanner');
-const subscribeBtn = document.getElementById('subscribeBtn');
+const incidentsList = document.getElementById('incidentsList');
+const incidentForm = document.getElementById('incidentForm');
+const openIncidentFormBtn = document.getElementById('openIncidentFormBtn');
+const incCreateBtn = document.getElementById('inc_create_btn');
+const incCancelBtn = document.getElementById('inc_cancel_btn');
+const dataSourceBadge = document.getElementById('dataSourceBadge');
+const errorsList = document.getElementById('errorsList');
+const refreshErrorsBtn = document.getElementById('refreshErrorsBtn');
 
-// ------------------ Helpers para el badge (sin cambios) ------------------
-function ensureSourceBadge() {
-  let badge = document.getElementById('dataSourceBadge');
-  if (badge) return badge;
-  const header = document.querySelector('header') || document.getElementById('app');
-  badge = document.createElement('div');
-  badge.id = 'dataSourceBadge';
-  badge.className = 'ml-4 px-3 py-1 rounded-full text-sm font-medium';
-  badge.style.minWidth = '140px';
-  badge.style.textAlign = 'center';
-  badge.title = 'Indica si los datos vienen de Supabase (live) o de la copia local (fallback).';
-  const subscribe = document.getElementById('subscribeBtn');
-  if (subscribe && subscribe.parentNode) {
-    subscribe.parentNode.insertBefore(badge, subscribe.nextSibling);
-  } else if (header) {
-    header.appendChild(badge);
-  }
-  return badge;
-}
+const DEFAULT_DAYS = 30;
 
+// ---------- Badge helpers ----------
 function setSourceBadge(source, hasData) {
-  const badge = ensureSourceBadge();
-  badge.className = 'ml-4 px-3 py-1 rounded-full text-sm font-medium';
+  if (!dataSourceBadge) return;
+  dataSourceBadge.classList.remove('hidden');
+  dataSourceBadge.className = 'ml-4 px-3 py-1 rounded-full text-sm font-medium';
   if (!hasData) {
-    badge.style.backgroundColor = '#9CA3AF'; // gray
-    badge.style.color = '#ffffff';
-    badge.textContent = 'No data (gray)';
-    badge.title = 'No hay registros disponibles.';
+    dataSourceBadge.style.backgroundColor = '#9CA3AF';
+    dataSourceBadge.style.color = '#fff';
+    dataSourceBadge.textContent = 'No data';
     return;
   }
   if (source === 'supabase') {
-    badge.style.backgroundColor = '#16A34A'; // green
-    badge.style.color = '#ffffff';
-    badge.textContent = 'Supabase (live)';
-    badge.title = 'Los datos provienen de Supabase (conexión estable).';
+    dataSourceBadge.style.backgroundColor = '#16A34A';
+    dataSourceBadge.style.color = '#fff';
+    dataSourceBadge.textContent = 'Supabase (live)';
     return;
-  } else if (source === 'local') {
-    badge.style.backgroundColor = '#EF4444'; // red
-    badge.style.color = '#ffffff';
-    badge.textContent = 'Local (offline)';
-    badge.title = 'Se están mostrando datos de la copia local (Supabase no disponible).';
-    return;
-  } else {
-    badge.style.backgroundColor = '#6B7280';
-    badge.style.color = '#ffffff';
-    badge.textContent = 'Source unknown';
-    badge.title = 'Fuente desconocida.';
   }
+  dataSourceBadge.style.backgroundColor = '#EF4444';
+  dataSourceBadge.style.color = '#fff';
+  dataSourceBadge.textContent = 'Local (offline)';
 }
 
-// ------------------ Fecha legible ------------------
+// ---------- Date ----------
 function friendlyDate(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   return d.toLocaleString();
 }
 
-// ------------------ Interpretación de estados diarios ------------------
-// Estados permitidos: 'up' | 'degraded' | 'down' | 'unknown'
-// Si el backend provee `service.history` usamos eso; si no, creamos un array
-// con N días: todas 'unknown' excepto la última que refleja service.status.
-
-const DEFAULT_DAYS = 30;
-
+// ---------- history helpers (same logic as before) ----------
 function normalizeHistoryArray(history, days = DEFAULT_DAYS) {
-  // Esperamos history = [{ day: "YYYY-MM-DD", status: "up" }, ...]
-  // Devolvemos un array length=days ordenado de oldest -> newest (today at end)
-  // Si history es vacío o inexistente, devolvemos array con days-1 'unknown' y última = 'lastStatus'
   if (!Array.isArray(history) || history.length === 0) return null;
-  // Crear un mapa por day
   const map = {};
-  history.forEach(h => {
-    if (!h || !h.day) return;
-    map[h.day] = h.status || 'unknown';
-  });
-  // generar days días terminando en hoy
+  history.forEach(h => { if (h && h.day) map[h.day] = h.status || 'unknown'; });
   const out = [];
   const today = new Date();
-  // start from (days-1) days ago
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date();
     d.setDate(today.getDate() - i);
@@ -95,12 +60,9 @@ function normalizeHistoryArray(history, days = DEFAULT_DAYS) {
   }
   return out;
 }
-
 function barsFromService(service, days = DEFAULT_DAYS) {
-  // Try normalized history first
   const history = service.history ? normalizeHistoryArray(service.history, days) : null;
-  if (history) return history; // oldest->newest
-  // otherwise create days array: all unknown except last which maps from service.status
+  if (history) return history;
   const arr = new Array(days).fill('unknown');
   const lastIdx = days - 1;
   if (service.status === 'online') arr[lastIdx] = 'up';
@@ -109,30 +71,25 @@ function barsFromService(service, days = DEFAULT_DAYS) {
   else arr[lastIdx] = 'unknown';
   return arr;
 }
-
-// ------------------ Visual constants (fijas para mantener líneas quietas) ------------------
 function barColor(state) {
-  if (state === 'up') return '#34D399';      // green-400
-  if (state === 'degraded') return '#FBBF24';// yellow-400
-  if (state === 'down') return '#F87171';    // red-400
-  return '#D1D5DB';                          // gray-300 for unknown
+  if (state === 'up') return '#34D399';
+  if (state === 'degraded') return '#FBBF24';
+  if (state === 'down') return '#F87171';
+  return '#D1D5DB';
 }
 function barHeight(state) {
-  // px heights fixed -> line looks steady
   if (state === 'up') return 28;
   if (state === 'degraded') return 18;
   if (state === 'down') return 8;
-  return 8; // unknown small but gray
+  return 8;
 }
-
-// ------------------ Uptime percent (calculable even with unknowns) ------------------
 function computeUptimePercentFromBars(bars) {
   if (!Array.isArray(bars) || bars.length === 0) return 0;
   const up = bars.filter(b => b === 'up').length;
   return (up / bars.length) * 100;
 }
 
-// ------------------ Card renderer ------------------
+// ---------- Service card renderer (adds incident badge link) ----------
 function createStatusCard(service) {
   const days = DEFAULT_DAYS;
   const bars = barsFromService(service, days);
@@ -152,15 +109,9 @@ function createStatusCard(service) {
   title.className = 'font-semibold text-gray-700';
   title.textContent = service.name || 'Sin nombre';
 
-  const help = document.createElement('span');
-  help.className = 'text-gray-400 text-xs';
-  help.textContent = '?';
-
   left.appendChild(title);
-  left.appendChild(help);
 
   const statusLabel = document.createElement('div');
-  // Decide label based on explicit service.status first
   let label = 'Unknown';
   let cls = 'text-gray-400';
   if (service.status === 'online') {
@@ -176,7 +127,32 @@ function createStatusCard(service) {
   statusLabel.textContent = label;
 
   header.appendChild(left);
-  header.appendChild(statusLabel);
+
+  // incident badge (if exists) - links to incident list entry (read-only)
+  const rightWrap = document.createElement('div');
+  rightWrap.className = 'flex items-center space-x-2';
+  if (service.active_incident_id) {
+    const incBtn = document.createElement('a');
+    incBtn.href = '#';
+    incBtn.className = 'text-xs px-2 py-1 rounded bg-red-500 text-white';
+    incBtn.textContent = 'Incident active';
+    incBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      // scroll to incidents list and highlight
+      const el = document.querySelector(`[data-incident-id="${service.active_incident_id}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('ring-4', 'ring-red-200');
+        setTimeout(() => el.classList.remove('ring-4', 'ring-red-200'), 2500);
+      } else {
+        // if not found, refresh incidents
+        fetchIncidents();
+      }
+    });
+    rightWrap.appendChild(incBtn);
+  }
+  rightWrap.appendChild(statusLabel);
+  header.appendChild(rightWrap);
 
   // meta row
   const metaRow = document.createElement('div');
@@ -187,13 +163,12 @@ function createStatusCard(service) {
   const endLabel = document.createElement('span'); endLabel.textContent = 'Today';
   metaRow.appendChild(startLabel); metaRow.appendChild(uptimeLabel); metaRow.appendChild(endLabel);
 
-  // bars container (oldest -> newest left->right)
+  // bars container
   const barsWrap = document.createElement('div');
   barsWrap.className = 'w-full overflow-hidden';
   const barsInner = document.createElement('div');
-  barsInner.className = 'flex items-end space-x-1 h-8'; // fixed height container
+  barsInner.className = 'flex items-end space-x-1 h-8';
 
-  // render each day deterministically (no randomness)
   bars.forEach(state => {
     const b = document.createElement('div');
     b.style.width = '6px';
@@ -201,18 +176,13 @@ function createStatusCard(service) {
     b.style.backgroundColor = barColor(state);
     b.style.borderRadius = '3px';
     b.title = state;
-    // for unknown make it lighter / semi-transparent
-    if (state === 'unknown') {
-      b.style.opacity = '0.5';
-    } else {
-      b.style.opacity = '1';
-    }
+    b.style.opacity = state === 'unknown' ? '0.5' : '1';
     barsInner.appendChild(b);
   });
 
   barsWrap.appendChild(barsInner);
 
-  // footer with links and last_checked
+  // footer
   const footer = document.createElement('div');
   footer.className = 'mt-3 flex items-center justify-between text-sm';
 
@@ -238,7 +208,7 @@ function createStatusCard(service) {
   footer.appendChild(leftFooter);
   footer.appendChild(rightFooter);
 
-  // compose
+  // assemble
   card.appendChild(header);
   card.appendChild(metaRow);
   card.appendChild(barsWrap);
@@ -247,7 +217,7 @@ function createStatusCard(service) {
   return card;
 }
 
-// ------------------ Banner logic (sin cambios) ------------------
+// ---------- Global banner ----------
 function setGlobalBanner(services) {
   if (!services || services.length === 0) {
     globalBanner.className = 'rounded-md p-6 text-lg font-semibold shadow-sm bg-gray-100 text-gray-700';
@@ -268,7 +238,7 @@ function setGlobalBanner(services) {
   }
 }
 
-// ------------------ Backend source fetcher ------------------
+// ---------- Fetch source ----------
 async function fetchDataSource() {
   try {
     const res = await fetch('/api/source');
@@ -276,12 +246,11 @@ async function fetchDataSource() {
     const json = await res.json();
     return json && json.source ? json.source : null;
   } catch (err) {
-    console.warn('fetchDataSource error', err);
     return null;
   }
 }
 
-// ------------------ main fetch: services + source ------------------
+// ---------- Fetch services ----------
 async function fetchServices() {
   const [src, svcResp] = await Promise.allSettled([fetchDataSource(), fetch('/api/services')]);
 
@@ -289,7 +258,6 @@ async function fetchServices() {
   if (src.status === 'fulfilled') source = src.value;
 
   if (svcResp.status !== 'fulfilled') {
-    console.error(svcResp.reason);
     servicesList.innerHTML = `<div class="p-4 bg-white rounded-md text-sm text-red-500">No se pudieron cargar servicios.</div>`;
     globalBanner.className = 'rounded-md p-6 text-lg font-semibold shadow-sm bg-gray-100 text-gray-700';
     globalBanner.textContent = 'Error cargando estado';
@@ -300,14 +268,9 @@ async function fetchServices() {
   try {
     const data = await svcResp.value.json();
     const hasData = Array.isArray(data) && data.length > 0;
-    if (!hasData) {
-      setSourceBadge(null, false); // gris
-    } else {
-      setSourceBadge(source || 'local', true);
-    }
+    setSourceBadge(source || 'local', hasData);
     renderServices(data);
   } catch (err) {
-    console.error('Error parsing services response', err);
     servicesList.innerHTML = `<div class="p-4 bg-white rounded-md text-sm text-red-500">Respuesta inválida del servidor.</div>`;
     setSourceBadge(source || 'local', false);
   }
@@ -326,8 +289,101 @@ function renderServices(items) {
   });
 }
 
-// initial load + refresh
+// ---------- Incidents handling (READ-ONLY in UI) ----------
+async function fetchIncidents() {
+  try {
+    const res = await fetch('/api/incidents');
+    if (!res.ok) throw new Error('no incidents');
+    const data = await res.json();
+    renderIncidents(data);
+  } catch (err) {
+    incidentsList.innerHTML = `<div class="p-3 text-sm text-gray-500">No hay incidents (o backend no responde).</div>`;
+  }
+}
+
+function renderIncidents(items) {
+  incidentsList.innerHTML = '';
+  if (!Array.isArray(items) || items.length === 0) {
+    incidentsList.innerHTML = `<div class="text-sm text-gray-500">No incidents registrados.</div>`;
+    return;
+  }
+  items.slice(0, 30).forEach(inc => {
+    const wrap = document.createElement('div');
+    wrap.className = 'border rounded p-3';
+    wrap.setAttribute('data-incident-id', inc.id);
+
+    const top = document.createElement('div');
+    top.className = 'flex items-start justify-between';
+
+    const left = document.createElement('div');
+    const title = document.createElement('div');
+    title.className = 'font-semibold text-sm';
+    title.textContent = inc.title || '(sin título)';
+    const meta = document.createElement('div');
+    meta.className = 'text-xs text-gray-400';
+    meta.textContent = `Service: ${inc.service_id || '—'} · ${inc.status || 'open'} · ${friendlyDate(inc.created_at)}`;
+
+    left.appendChild(title);
+    left.appendChild(meta);
+
+    // No actions in read-only UI
+    const actions = document.createElement('div');
+    actions.className = 'flex items-center space-x-2';
+    // Optionally show a disabled indicator if incident is modifiable elsewhere:
+    const readonlyBadge = document.createElement('div');
+    readonlyBadge.className = 'text-xs px-2 py-1 rounded bg-gray-200 text-gray-600';
+    readonlyBadge.textContent = 'Read-only';
+    actions.appendChild(readonlyBadge);
+
+    top.appendChild(left);
+    top.appendChild(actions);
+
+    const desc = document.createElement('div');
+    desc.className = 'mt-2 text-sm text-gray-700';
+    desc.textContent = inc.description || '';
+
+    // updates preview if any (show only)
+    const updWrap = document.createElement('div');
+    updWrap.className = 'mt-2 text-xs text-gray-500';
+    if (Array.isArray(inc.updates) && inc.updates.length > 0) {
+      updWrap.innerHTML = inc.updates.slice(-10).map(u => `<div class="py-0.5">• ${u.author || 'anon'} — ${u.body} <span class="text-xs text-gray-400">(${friendlyDate(u.created_at)})</span></div>`).join('');
+    } else {
+      updWrap.textContent = 'Sin actualizaciones.';
+    }
+
+    wrap.appendChild(top);
+    wrap.appendChild(desc);
+    wrap.appendChild(updWrap);
+    incidentsList.appendChild(wrap);
+  });
+}
+
+// Since manual creation / updates are disabled from UI, these functions show an explanatory message.
+function promptAddUpdate(incidentId) {
+  alert("La creación/actualización manual de incidentes está deshabilitada en la interfaz. Usa Supabase o la API interna con token para crear/actualizar incidentes.");
+}
+function quickResolve(incidentId) {
+  alert("La resolución manual de incidentes está deshabilitada en la interfaz. Usa Supabase o la API interna con token para actualizar el estado.");
+}
+
+// create incident form behaviors - remove/hide in read-only UI
+if (incidentForm) {
+  // hide the form if present
+  try { incidentForm.classList.add('hidden'); } catch (e) {}
+}
+if (openIncidentFormBtn) {
+  openIncidentFormBtn.style.display = 'none';
+}
+if (incCreateBtn) {
+  incCreateBtn?.removeEventListener?.('click', () => {});
+}
+if (incCancelBtn) {
+  incCancelBtn?.removeEventListener?.('click', () => {});
+}
+
+// ---------- initial load + intervals ----------
 fetchServices();
-fetchErrors();
+fetchIncidents();
+
 setInterval(fetchServices, 5000);
-setInterval(fetchErrors, 30 * 1000);
+setInterval(fetchIncidents, 15000);

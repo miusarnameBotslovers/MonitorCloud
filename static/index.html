@@ -12,16 +12,20 @@
 </head>
 
 <body class="bg-gray-50 text-gray-800">
-  <div class="max-w-4xl mx-auto py-12 px-6" id="app">
+  <div class="max-w-6xl mx-auto py-12 px-6" id="app">
     <!-- Header -->
     <header class="flex items-center justify-between mb-8">
       <div class="flex items-center space-x-4">
         <div class="w-12 h-12">
-          <!-- Coloca el logo en: static/assets/images/lovi_azul_icono.png -->
           <img id="logo" src="/static/assets/images/lovi_azul_icono.png" alt="Logo"
             class="w-full h-full object-contain block" onerror="this.style.display='none'" />
         </div>
         <div class="text-2xl font-bold">Lovi<span class="text-gray-400">-status</span></div>
+      </div>
+
+      <div class="flex items-center space-x-3">
+        <!-- source badge inserted by JS -->
+        <div id="dataSourceBadge" class="ml-4 px-3 py-1 rounded-full text-sm font-medium hidden"></div>
       </div>
     </header>
 
@@ -32,19 +36,43 @@
       </div>
     </div>
 
-    <!-- list of cards -->
-    <section>
-      <div id="servicesList" class="space-y-4">
-        <!-- cards injected here -->
+    <!-- grid: services (left) + incidents & errors (right) -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- Services column (wide) -->
+      <div class="lg:col-span-2 space-y-4">
+        <section>
+          <h2 class="text-lg font-semibold mb-4">Servicios</h2>
+          <div id="servicesList" class="space-y-4">
+            <!-- cards injected here -->
+          </div>
+        </section>
       </div>
-    </section>
 
-    <section class="mt-8">
-      <h2 class="text-lg font-semibold mb-4">Errores (Sentry)</h2>
-      <div id="errorsList" class="space-y-3">
-        <!-- cards de errores inyectados -->
+      <!-- Right column: Incidents + Sentry errors -->
+      <div class="space-y-6">
+        <!-- Incidents -->
+        <section class="bg-white p-4 rounded-md shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-lg font-semibold">Incidentes</h2>
+          </div>
+
+          <!-- create incident form (hidden by default) -->
+          <div id="incidentForm" class="space-y-2 mb-4 hidden">
+            <input id="inc_service_id" placeholder="Service ID (opcional)" class="w-full border rounded px-2 py-1 text-sm" />
+            <input id="inc_title" placeholder="Título del incidente" class="w-full border rounded px-2 py-1 text-sm" />
+            <textarea id="inc_description" placeholder="Descripción (opcional)" class="w-full border rounded px-2 py-1 text-sm"></textarea>
+            <div class="flex space-x-2">
+              <button id="inc_create_btn" class="px-3 py-1 rounded bg-blue-500 text-white text-sm">Crear</button>
+              <button id="inc_cancel_btn" class="px-3 py-1 rounded border text-sm">Cancelar</button>
+            </div>
+          </div>
+
+          <div id="incidentsList" class="space-y-3">
+            <!-- incidents injected here -->
+          </div>
+        </section>
       </div>
-    </section>
+    </div>
 
     <!-- small footer / credits -->
     <footer class="mt-8 text-sm text-gray-500">
