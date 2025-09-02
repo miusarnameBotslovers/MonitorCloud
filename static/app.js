@@ -241,7 +241,7 @@ function setGlobalBanner(services) {
 // ---------- Fetch source ----------
 async function fetchDataSource() {
   try {
-    const res = await fetch('/api/source');
+    const res = await fetch('/api/services/source');
     if (!res.ok) throw new Error('No source');
     const json = await res.json();
     return json && json.source ? json.source : null;
