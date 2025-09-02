@@ -102,7 +102,7 @@ async def create_incident_for_service(client: httpx.AsyncClient, service: Dict, 
     payload = {
         "id": inc_id,
         "service_id": service.get("id"),
-        "title": f"{service.get('name')} reportado como {service.get('status')}",
+        "title": f"{service.get('name')} reported as {service.get('status')}",
         "description": reason,
         "status": "open",
         "severity": "major",
