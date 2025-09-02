@@ -252,7 +252,7 @@ async function fetchDataSource() {
 
 // ---------- Fetch services ----------
 async function fetchServices() {
-  const [src, svcResp] = await Promise.allSettled([fetchDataSource(), fetch('/api/services')]);
+  const [src, svcResp] = await Promise.allSettled([ fetch('/api/services')]);
 
   let source = null;
   if (src.status === 'fulfilled') source = src.value;
