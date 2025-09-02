@@ -104,7 +104,7 @@ async def hourly_checks_loop():
                         continue
 
                     # Realizar comprobación HEAD y GET para cada servicio
-                    for method in ("HEAD", "GET"):
+                    for method in ("GET"):
                         result = await perform_check(method, endpoint, client)
                         
                         # Si el resultado es un error (4xx/5xx o error de red), notificar a Sentry
