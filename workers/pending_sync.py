@@ -16,7 +16,7 @@ from local_storage import pop_pending_all, clear_pending_file, pending_lock
 from supabase_client import supabase_is_available, supabase_insert, supabase_headers
 
 # Número máximo de intentos por operación antes de "rendirse"
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 1
 
 # ---- Lógica del worker de sincronización ----
 
