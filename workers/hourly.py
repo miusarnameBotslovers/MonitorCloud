@@ -18,33 +18,36 @@ from uuid import uuid4
 # Importaciones de nuestros propios módulos
 from config import HOURLY_INTERVAL, SENTRY_DSN, SUPABASE_TIMEOUT,SUPABASE_BEARER
 from local_storage import read_services_local, append_pending
+from typing import Optional, Dict, Any
 from supabase_client import supabase_get_services, supabase_insert
 
 # ---- Funciones de ayuda para las comprobaciones ----
 
-async def perform_check(method: str, url: str, client: httpx.AsyncClient) -> dict:
+async def perform_check(method: str, url: str, client: httpx.AsyncClient, headers: Optional[Dict[str, Any]] = None) -> dict:
     """
     Realiza una única petición HTTP (GET o HEAD) a un endpoint y devuelve un diccionario con los resultados.
-    Mide la latencia y captura cualquier error.
+    Se pueden pasar headers opcionales.
     """
     start_time = time.time()
     try:
         if method.upper() == "HEAD":
-            r = await client.head(url, timeout=SUPABASE_TIMEOUT, follow_redirects=True)
+            r = await client.head(url, headers=headers, timeout=SUPABASE_TIMEOUT, follow_redirects=True)
         else:
-            r = await client.get(url, timeout=SUPABASE_TIMEOUT, follow_redirects=True)
-        
+            r = await client.get(url, headers=headers, timeout=SUPABASE_TIMEOUT, follow_redirects=True)
+
         latency_ms = (time.time() - start_time) * 1000.0
         return {
             "method": method,
             "url": url,
             "status_code": r.status_code,
-            "success": 200 <= r.status_code < 400, # Consideramos 3xx como éxito
+            "success": 200 <= r.status_code < 400,
             "latency_ms": latency_ms,
             "body_len": len(r.content) if hasattr(r, "content") else None
         }
     except Exception as e:
         latency_ms = (time.time() - start_time) * 1000.0
+        # log simple para debug
+        print(f"perform_check error para {url}: {e}")
         return {
             "method": method,
             "url": url,
@@ -111,7 +114,10 @@ async def hourly_checks_loop():
                         if SUPABASE_BEARER:
                             hdrs["Authorization"] = f"Bearer {SUPABASE_BEARER}"
 
+                    print(f"[hourly] Haciendo GET {endpoint} (service={service_id}) headers={'YES' if hdrs else 'NO'}")
                     result = await perform_check(method, endpoint, client, headers=hdrs)
+                    print(f"[hourly] Resultado {service_id}: status={result.get('status_code')} success={result.get('success')} latency={result.get('latency_ms')}")
+
 
                     # Si el resultado es un error (4xx/5xx o error de red), notificar a Sentry
                     status_code = result.get("status_code")
