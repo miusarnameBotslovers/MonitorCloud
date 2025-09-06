@@ -16,7 +16,7 @@ from datetime import datetime
 from uuid import uuid4
 
 # Importaciones de nuestros propios módulos
-from config import HOURLY_INTERVAL, SENTRY_DSN, SUPABASE_TIMEOUT
+from config import HOURLY_INTERVAL, SENTRY_DSN, SUPABASE_TIMEOUT,SUPABASE_BEARER
 from local_storage import read_services_local, append_pending
 from supabase_client import supabase_get_services, supabase_insert
 
@@ -69,10 +69,10 @@ async def record_check_result(service_id: str, method: str, result: dict, client
         "success": bool(result.get("success")),
         "latency_ms": result.get("latency_ms"),
         "checked_at": now_iso,
-        "meta": json.dumps({
-            k: v for k, v in result.items() 
+        "meta": {
+            k: v for k, v in result.items()
             if k not in ("status_code", "success", "latency_ms")
-        }),
+        },
     }
     
     inserted = await supabase_insert("checks", payload, client)
@@ -105,7 +105,12 @@ async def hourly_checks_loop():
 
                     # Realizar comprobación HEAD y GET para cada servicio
                     for method in ("GET"):
-                        result = await perform_check(method, endpoint, client)
+                        hdrs = None
+                        if endpoint and endpoint.rstrip("/").endswith("functions/v1/health"):
+                            hdrs = {"Content-Type": "application/json"}
+                            if SUPABASE_BEARER:
+                                hdrs["Authorization"] = f"Bearer {SUPABASE_BEARER}"
+                        result = await perform_check(method, endpoint, client, headers=hdrs)
                         
                         # Si el resultado es un error (4xx/5xx o error de red), notificar a Sentry
                         status_code = result.get("status_code")
