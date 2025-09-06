@@ -104,32 +104,33 @@ async def hourly_checks_loop():
                         continue
 
                     # Realizar comprobación HEAD y GET para cada servicio
-                    for method in ["GET"]:
-                        hdrs = None
-                        if endpoint and endpoint.rstrip("/").endswith("functions/v1/health"):
-                            hdrs = {"Content-Type": "application/json"}
-                            if SUPABASE_BEARER:
-                                hdrs["Authorization"] = f"Bearer {SUPABASE_BEARER}"
-                        result = await perform_check(method, endpoint, client, headers=hdrs)
-                        
-                        # Si el resultado es un error (4xx/5xx o error de red), notificar a Sentry
-                        status_code = result.get("status_code")
-                        if status_code is not None and (400 <= status_code < 600):
-                            if SENTRY_DSN:
-                                sentry_sdk.capture_message(
-                                    f"Health check '{method}' falló para {s.get('name')} ({service_id}): status={status_code}, url={endpoint}",
-                                    level="warning"
-                                )
-                            print(f"Sentry: reportado fallo para {service_id}, status {status_code}")
-                        elif status_code is None:
-                            if SENTRY_DSN:
-                                sentry_sdk.capture_message(
-                                    f"Health check '{method}' con error de red para {s.get('name')} ({service_id}): {result.get('error')}",
-                                    level="error"
-                                )
-                        
-                        # Guardar el resultado en la base de datos (o en la cola de pendientes)
-                        await record_check_result(service_id, method, result, client)
+                    method = "GET"
+                    hdrs = None
+                    if endpoint and endpoint.rstrip("/").endswith("functions/v1/health"):
+                        hdrs = {"Content-Type": "application/json"}
+                        if SUPABASE_BEARER:
+                            hdrs["Authorization"] = f"Bearer {SUPABASE_BEARER}"
+
+                    result = await perform_check(method, endpoint, client, headers=hdrs)
+
+                    # Si el resultado es un error (4xx/5xx o error de red), notificar a Sentry
+                    status_code = result.get("status_code")
+                    if status_code is not None and (400 <= status_code < 600):
+                        if SENTRY_DSN:
+                            sentry_sdk.capture_message(
+                                f"Health check '{method}' falló para {s.get('name')} ({service_id}): status={status_code}, url={endpoint}",
+                                level="warning"
+                            )
+                        print(f"Sentry: reportado fallo para {service_id}, status {status_code}")
+                    elif status_code is None:
+                        if SENTRY_DSN:
+                            sentry_sdk.capture_message(
+                                f"Health check '{method}' con error de red para {s.get('name')} ({service_id}): {result.get('error')}",
+                                level="error"
+                            )
+
+                    # Guardar el resultado en la base de datos (o en la cola de pendientes)
+                    await record_check_result(service_id, method, result, client)
 
             except Exception as e:
                 print(f"Error en hourly_checks_loop: {e}")
