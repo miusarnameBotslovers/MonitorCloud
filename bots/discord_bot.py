@@ -161,7 +161,7 @@ async def updatereport(interaction: discord.Interaction, incident_id: str, body:
 # -----------------------
 # Slash command: addStatus (guarda env supabase)
 # -----------------------
-@tree.command(name="addStatus", description="(Admin) Agrega o actualiza la configuración Supabase para un entorno (ej: develop).")
+@tree.command(name="addstatus", description="(Admin) Agrega o actualiza la configuración Supabase para un entorno (ej: develop).")
 @app_commands.describe(env_name="Nombre del entorno (ej: develop)", supabase_url="URL Supabase (rest/v1)", supabase_key="API key de Supabase")
 async def addstatus(interaction: discord.Interaction, env_name: str, supabase_url: str, supabase_key: str):
     if not interaction.user.guild_permissions.manage_guild:
