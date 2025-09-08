@@ -120,7 +120,7 @@ class StatusSelect(discord.ui.Select):
         # map to kind
         kind = next((_k for _l, _e, _k in STATUS_OPTIONS if _l == selected_label), selected_label)
 
-        await interaction.response.defer(ephemeral=True)  # mostrar mensajes sólo al usuario (opcional)
+        await interaction.response.defer(ephemeral=True)
         env_name = getattr(self, "env_name", None)
         success = await create_incident_update_db(self.incident_id, self.author, self.body, kind, env_name=env_name)
         if success:
@@ -152,12 +152,10 @@ async def updatereport(interaction: discord.Interaction, incident_id: str, body:
         await interaction.followup.send("Tiempo de espera agotado. Ejecuta el comando nuevamente.", ephemeral=True)
         return
 
-    # pedir seleccionar estado; cuando el select hace callback, debe recibir 'env' de alguna forma
     view = StatusView(incident_id=incident_id, author=author, body=body)
-    # Guardar env en la view/select si quieres usarlo posteriormente — aquí pasamos env como atributo
     for item in view.children:
         if isinstance(item, discord.ui.Select):
-            item.env_name = env  # el callback puede leer self.env_name
+            item.env_name = env
     await interaction.followup.send(f"Autor registrado como `{author}`. Ahora selecciona el estado (emoji incluido):", view=view, ephemeral=True)
 
 # -----------------------
@@ -166,7 +164,6 @@ async def updatereport(interaction: discord.Interaction, incident_id: str, body:
 @tree.command(name="addStatus", description="(Admin) Agrega o actualiza la configuración Supabase para un entorno (ej: develop).")
 @app_commands.describe(env_name="Nombre del entorno (ej: develop)", supabase_url="URL Supabase (rest/v1)", supabase_key="API key de Supabase")
 async def addstatus(interaction: discord.Interaction, env_name: str, supabase_url: str, supabase_key: str):
-    # Permitido sólo si el usuario tiene permisos de gestionar servidor
     if not interaction.user.guild_permissions.manage_guild:
         await interaction.response.send_message("Necesitas permisos de administrador (Manage Server) para usar este comando.", ephemeral=True)
         return
@@ -188,7 +185,7 @@ async def on_ready():
     except Exception as e:
         print("Error sincronizando comandos:", e)
     
-    notify_chan = os.getenv("DISCORD_NOTIFY_CHANNEL_ID")  # ID numérico del canal
+    notify_chan = os.getenv("DISCORD_NOTIFY_CHANNEL_ID")
     if notify_chan:
         try:
             register_bot(bot, int(notify_chan))
@@ -214,4 +211,3 @@ async def run_discord_bot():
         await bot.close()
     except Exception as e:
         print("Error arrancando Discord bot:", e)
-        # no raise para no romper el startup del servidor
