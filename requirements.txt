@@ -4,6 +4,4 @@ httpx
 pydantic
 sentry-sdk
 sentry-sdk[fastapi]
-
-# Discord bot
 py-cord==2.4.1
