@@ -8,6 +8,8 @@ import asyncio
 import httpx
 from datetime import datetime, timedelta, date
 from zoneinfo import ZoneInfo
+from utils.tzutils import get_zoneinfo
+from sentry_deduper import report_exception 
 from uuid import uuid4
 import sentry_sdk
 
@@ -37,7 +39,7 @@ async def aggregate_day_for_date(target_date: date, client: httpx.AsyncClient):
     Agrega los checks para cada servicio en la `target_date` y guarda el resultado
     en la tabla `daily_status`.
     """
-    tz = ZoneInfo(TZ)
+    tz = get_zoneinfo(TZ)
     # Define la ventana de tiempo en la zona horaria local y la convierte a UTC
     start_local = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=tz)
     end_local = start_local + timedelta(days=1)
@@ -118,7 +120,7 @@ async def daily_aggregate_loop():
     zona horaria local (TZ) y luego llama a `aggregate_day_for_date` para el día que
     acaba de terminar.
     """
-    tz = ZoneInfo(TZ)
+    tz = get_zoneinfo(TZ)
     while True:
         try:
             now_local = datetime.now(tz)
@@ -142,7 +144,9 @@ async def daily_aggregate_loop():
             raise
         except Exception as e:
             print(f"Error en daily_aggregate_loop: {e}")
-            if SENTRY_DSN:
-                sentry_sdk.capture_exception(e)
+            try:
+                await report_exception(e)
+            except Exception:
+                pass
             # En caso de un error inesperado, esperar un poco antes de reintentar
             await asyncio.sleep(60)

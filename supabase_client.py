@@ -7,6 +7,7 @@ así como funciones específicas para la lógica de negocio como crear y cerrar 
 import httpx
 import sentry_sdk
 from typing import Optional, List, Dict, Any
+from sentry_deduper import report_exception, report_message
 from datetime import datetime
 from uuid import uuid4
 
@@ -17,75 +18,85 @@ from local_storage import append_pending, read_incidents_local, write_incidents_
 
 # ---- Helpers base para la API de Supabase ----
 
-def supabase_headers() -> Dict[str, str]:
-    """Genera los encabezados de autenticación necesarios para las peticiones a Supabase."""
-    headers = {
-        "apikey": SUPABASE_KEY or "",
-        "Authorization": f"Bearer {SUPABASE_KEY or ''}",
+def supabase_headers(supabase_key: Optional[str] = None) -> Dict[str, str]:
+    """Genera los encabezados de autenticación; puede usar key explícita si se pasa."""
+    key = supabase_key or SUPABASE_KEY or ""
+    return {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
-        "Prefer": "return=representation",  # Devuelve la fila creada/actualizada
+        "Prefer": "return=representation",
     }
-    return headers
 
 
-async def supabase_is_available(client: httpx.AsyncClient) -> bool:
-    """Chequea rápidamente si Supabase responde intentando leer 1 fila de la tabla services."""
-    if not SUPABASE_URL or not SUPABASE_KEY:
+async def supabase_is_available(client: httpx.AsyncClient, supabase_url: Optional[str] = None, supabase_key: Optional[str] = None) -> bool:
+    url_base = (supabase_url or SUPABASE_URL or "").rstrip("/")
+    key = supabase_key or SUPABASE_KEY
+    if not url_base or not key:
         return False
     try:
-        url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/services?select=id&limit=1"
-        r = await client.get(url, headers=supabase_headers(), timeout=5.0)
+        url = f"{url_base}/rest/v1/services?select=id&limit=1"
+        r = await client.get(url, headers=supabase_headers(key), timeout=5.0)
         return 200 <= r.status_code < 300
     except Exception:
         return False
 
 
-async def supabase_insert(table: str, payload: Dict, client: httpx.AsyncClient) -> Optional[Dict]:
-    """
-    Intenta insertar un registro en una tabla de Supabase.
-    Devuelve la fila insertada (si 'Prefer: return=representation' funciona) o None en caso de error.
-    Reporta errores a Sentry si está configurado.
-    """
-    if not SUPABASE_URL or not SUPABASE_KEY:
+async def supabase_insert(
+    table: str,
+    payload: Dict,
+    client: httpx.AsyncClient,
+    supabase_url: Optional[str] = None,
+    supabase_key: Optional[str] = None,
+) -> Optional[Dict]:
+    """Insert que acepta URL/KEY opcionales (para multi-env)."""
+    url_base = (supabase_url or SUPABASE_URL or "").rstrip("/")
+    key = supabase_key or SUPABASE_KEY
+    if not url_base or not key:
         return None
 
-    url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/{table}"
+    url = f"{url_base}/rest/v1/{table}"
     try:
-        resp = await client.post(url, headers=supabase_headers(), json=payload, timeout=SUPABASE_TIMEOUT)
+        resp = await client.post(url, headers=supabase_headers(key), json=payload, timeout=SUPABASE_TIMEOUT)
 
         if 200 <= resp.status_code < 300:
             try:
                 body = resp.json()
-                # La respuesta suele ser una lista con un solo elemento
                 return body[0] if isinstance(body, list) and body else {}
             except Exception as e_json:
                 print(f"supabase_insert: JSON parse error: {e_json}")
-                if SENTRY_DSN:
-                    sentry_sdk.capture_exception(e_json)
-                return {}  # Inserción exitosa pero no se pudo parsear el cuerpo
+                try:
+                    await report_exception(e_json)
+                except Exception:
+                    pass
+                return {}
         else:
-            # Error de API (no 2xx)
             snippet = resp.text[:1200]
             print(f"supabase_insert a tabla '{table}' falló: {resp.status_code} {snippet}")
-            if SENTRY_DSN:
-                sentry_sdk.capture_message(f"supabase_insert failed for table {table}", level="error")
+            try:
+                await report_message(f"supabase_insert failed for table {table}", level="error")
+            except Exception:
+                pass
             return None
 
     except Exception as e:
         print(f"supabase_insert error: {e}")
-        if SENTRY_DSN:
-            sentry_sdk.capture_exception(e)
+        try:
+            await report_exception(e)
+        except Exception:
+            pass
         return None
 
 # ---- Funciones específicas para la lógica de la aplicación ----
 
-async def supabase_get_services(client: httpx.AsyncClient) -> Optional[List[Dict]]:
-    """Obtiene la lista completa de servicios desde Supabase."""
-    if not SUPABASE_URL or not SUPABASE_KEY:
+async def supabase_get_services(client: httpx.AsyncClient, supabase_url: Optional[str] = None, supabase_key: Optional[str] = None) -> Optional[List[Dict]]:
+    url_base = (supabase_url or SUPABASE_URL or "").rstrip("/")
+    key = supabase_key or SUPABASE_KEY
+    if not url_base or not key:
         return None
-    url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/services?select=*"
+    url = f"{url_base}/rest/v1/services?select=*"
     try:
-        r = await client.get(url, headers=supabase_headers(), timeout=SUPABASE_TIMEOUT)
+        r = await client.get(url, headers=supabase_headers(key), timeout=SUPABASE_TIMEOUT)
         if 200 <= r.status_code < 300:
             return r.json()
         else:
@@ -102,7 +113,7 @@ async def create_incident_for_service(client: httpx.AsyncClient, service: Dict, 
     payload = {
         "id": inc_id,
         "service_id": service.get("id"),
-        "title": f"{service.get('name')} reportado como {service.get('status')}",
+        "title": f"{service.get('name')} reported as {service.get('status')}",
         "description": reason,
         "status": "open",
         "severity": "major",
@@ -118,10 +129,44 @@ async def create_incident_for_service(client: httpx.AsyncClient, service: Dict, 
         await append_pending({"op": "insert", "table": "incidents", "payload": payload, "ts": now_iso})
         local_incidents = await read_incidents_local()
         local_incidents.append(payload)
+        try:
+            import asyncio
+            from bots.notifier import notify_incident_async
+            # Preparamos un payload legible para Discord
+            notify_payload = {
+                "title": payload.get("title"),
+                "description": payload.get("description"),
+                "fields": [
+                    {"name": "Service ID", "value": str(payload.get("service_id")), "inline": True},
+                    {"name": "Severity", "value": payload.get("severity", "major"), "inline": True},
+                    {"name": "Incident ID", "value": payload.get("id"), "inline": False},
+                    {"name": "Created at (UTC)", "value": payload.get("created_at"), "inline": False},
+                ],
+            }
+            # lanzar en background para no bloquear la ejecución principal
+            asyncio.create_task(notify_incident_async(notify_payload))
+        except Exception as e:
+            print("No se pudo notificar a Discord (notifier):", e)
         await write_incidents_local(local_incidents)
         return inc_id
     else:
-        return inserted.get("id") if isinstance(inserted, dict) else inc_id
+        try:
+            import asyncio
+            from bots.notifier import notify_incident_async
+            notify_payload = {
+                "title": payload.get("title"),
+                "description": payload.get("description"),
+                "fields": [
+                    {"name": "Service ID", "value": str(payload.get("service_id")), "inline": True},
+                    {"name": "Severity", "value": payload.get("severity", "major"), "inline": True},
+                    {"name": "Incident ID", "value": payload.get("id"), "inline": False},
+                    {"name": "Created at (UTC)", "value": payload.get("created_at"), "inline": False},
+                ],
+            }
+            asyncio.create_task(notify_incident_async(notify_payload))
+        except Exception as e:
+            print("No se pudo notificar a Discord (notifier) en éxito:", e)
+        return (inserted.get("id") if isinstance(inserted, dict) else None) or inc_id
 
 
 async def close_incident(client: httpx.AsyncClient, incident_id: str, note: Optional[str] = None):
@@ -187,19 +232,20 @@ async def supabase_get_daily_statuses_for_services(client: httpx.AsyncClient, se
         return None
 
 
-async def supabase_get_checks_for_service(client: httpx.AsyncClient, service_id: str, start_iso: str, end_iso: str) -> Optional[List[Dict]]:
-    """Obtiene los checks para un servicio en un rango de tiempo (UTC ISO format)."""
-    if not SUPABASE_URL or not SUPABASE_KEY:
+async def supabase_get_checks_for_service(client: httpx.AsyncClient, service_id: str, start_iso: str, end_iso: str, supabase_url: Optional[str] = None, supabase_key: Optional[str] = None) -> Optional[List[Dict]]:
+    url_base = (supabase_url or SUPABASE_URL or "").rstrip("/")
+    key = supabase_key or SUPABASE_KEY
+    if not url_base or not key:
         return None
 
-    base_url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/checks"
+    base_url = f"{url_base}/rest/v1/checks"
     params = [
         ("service_id", f"eq.{service_id}"),
         ("checked_at", f"gte.{start_iso}"),
         ("checked_at", f"lt.{end_iso}")
     ]
     try:
-        r = await client.get(base_url, headers=supabase_headers(), params=params, timeout=SUPABASE_TIMEOUT)
+        r = await client.get(base_url, headers=supabase_headers(key), params=params, timeout=SUPABASE_TIMEOUT)
         if 200 <= r.status_code < 300:
             return r.json()
         else:

@@ -13,6 +13,7 @@ import sentry_sdk
 # Importaciones de nuestros propios módulos
 from config import SUPABASE_URL, SUPABASE_TIMEOUT, PENDING_FILE, SENTRY_DSN
 from local_storage import pop_pending_all, clear_pending_file, pending_lock
+from sentry_deduper import report_exception
 from supabase_client import supabase_is_available, supabase_insert, supabase_headers
 
 # Número máximo de intentos por operación antes de "rendirse"
@@ -144,7 +145,9 @@ async def sync_pending_loop():
                     print(f"Sincronizador: {success_count} operaciones sincronizadas. {len(remaining_ops)} operaciones restantes.")
             except Exception as e:
                 print(f"Error en sync_pending_loop: {e}")
-                if SENTRY_DSN:
-                    sentry_sdk.capture_exception(e)
+                try:
+                    await report_exception(e)
+                except Exception:
+                    pass
 
             await asyncio.sleep(SYNC_INTERVAL)

@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from config import ROOT_HIT_THRESHOLD
 from routers import services as services_router, incidents as incidents_router
 from workers.monitor import monitor_loop, recheck_services_now
+from bots.discord_bot import run_discord_bot
 from workers.hourly import hourly_checks_loop
 from workers.daily_aggregator import daily_aggregate_loop
 from workers.pending_sync import sync_pending_loop
@@ -75,6 +76,13 @@ async def startup_event():
     hourly_task = asyncio.create_task(hourly_checks_loop())
     sync_pending_task = asyncio.create_task(sync_pending_loop())
     daily_task = asyncio.create_task(daily_aggregate_loop())
+    
+    # lanzar bot de Discord (si está habilitado)
+    try:
+        discord_task = asyncio.create_task(run_discord_bot())
+    except Exception as e:
+        print("No se pudo lanzar Discord bot:", e)
+        
     print("Startup complete: All background tasks launched.")
 
 @app.on_event("shutdown")

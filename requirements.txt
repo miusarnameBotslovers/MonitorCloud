@@ -4,3 +4,6 @@ httpx
 pydantic
 sentry-sdk
 sentry-sdk[fastapi]
+discord
+tzdata 
+python-dateutil

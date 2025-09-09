@@ -2,3 +2,4 @@
 __pycache__
 pending_inserts.json
 .env
+.vscode

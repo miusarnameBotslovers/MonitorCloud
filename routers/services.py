@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 from typing import List, Optional, Dict
 from uuid import uuid4
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from utils.tzutils import get_zoneinfo 
 
 # Importaciones de nuestros propios módulos
 from models import Service, ServiceIn
@@ -41,7 +41,7 @@ async def get_services():
 
         try:
             DEFAULT_DAYS = 30
-            tz = ZoneInfo(TZ)
+            tz = get_zoneinfo(TZ)
             today_local = datetime.now(tz).date()
             start_date_obj = today_local - timedelta(days=DEFAULT_DAYS - 1)
             start_date_iso = start_date_obj.isoformat()
