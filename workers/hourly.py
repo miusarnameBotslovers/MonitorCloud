@@ -19,7 +19,7 @@ from uuid import uuid4
 from config import HOURLY_INTERVAL, SENTRY_DSN, SUPABASE_TIMEOUT,SUPABASE_BEARER
 from local_storage import read_services_local, append_pending
 from typing import Optional, Dict, Any
-from sentry_deduper import report_message
+from sentry_deduper import report_message, report_exception
 from supabase_client import supabase_get_services, supabase_insert
 
 # ---- Funciones de ayuda para las comprobaciones ----
@@ -144,7 +144,7 @@ async def hourly_checks_loop():
             except Exception as e:
                 print(f"Error en hourly_checks_loop: {e}")
                 try:
-                    await report_message(e)
+                    await report_exception(e)
                 except Exception:
                     pass
 

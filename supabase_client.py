@@ -7,7 +7,7 @@ así como funciones específicas para la lógica de negocio como crear y cerrar 
 import httpx
 import sentry_sdk
 from typing import Optional, List, Dict, Any
-from sentry_deduper import report_exception
+from sentry_deduper import report_exception, report_message
 from datetime import datetime
 from uuid import uuid4
 
@@ -74,7 +74,7 @@ async def supabase_insert(
             snippet = resp.text[:1200]
             print(f"supabase_insert a tabla '{table}' falló: {resp.status_code} {snippet}")
             try:
-                await report_exception(f"supabase_insert failed for table {table}")
+                await report_message(f"supabase_insert failed for table {table}", level="error")
             except Exception:
                 pass
             return None
