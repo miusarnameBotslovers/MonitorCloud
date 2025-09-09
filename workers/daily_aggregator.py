@@ -8,7 +8,8 @@ import asyncio
 import httpx
 from datetime import datetime, timedelta, date
 from zoneinfo import ZoneInfo
-from utils.tzutils import get_zoneinfo 
+from utils.tzutils import get_zoneinfo
+from sentry_deduper import report_exception 
 from uuid import uuid4
 import sentry_sdk
 
@@ -143,7 +144,9 @@ async def daily_aggregate_loop():
             raise
         except Exception as e:
             print(f"Error en daily_aggregate_loop: {e}")
-            if SENTRY_DSN:
-                sentry_sdk.capture_exception(e)
+            try:
+                await report_exception(e)
+            except Exception:
+                pass
             # En caso de un error inesperado, esperar un poco antes de reintentar
             await asyncio.sleep(60)

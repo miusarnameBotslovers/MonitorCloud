@@ -7,6 +7,7 @@ así como funciones específicas para la lógica de negocio como crear y cerrar 
 import httpx
 import sentry_sdk
 from typing import Optional, List, Dict, Any
+from sentry_deduper import report_exception
 from datetime import datetime
 from uuid import uuid4
 
@@ -64,20 +65,26 @@ async def supabase_insert(
                 return body[0] if isinstance(body, list) and body else {}
             except Exception as e_json:
                 print(f"supabase_insert: JSON parse error: {e_json}")
-                if SENTRY_DSN:
-                    sentry_sdk.capture_exception(e_json)
+                try:
+                    await report_exception(e_json)
+                except Exception:
+                    pass
                 return {}
         else:
             snippet = resp.text[:1200]
             print(f"supabase_insert a tabla '{table}' falló: {resp.status_code} {snippet}")
-            if SENTRY_DSN:
-                sentry_sdk.capture_message(f"supabase_insert failed for table {table}", level="error")
+            try:
+                await report_exception(f"supabase_insert failed for table {table}")
+            except Exception:
+                pass
             return None
 
     except Exception as e:
         print(f"supabase_insert error: {e}")
-        if SENTRY_DSN:
-            sentry_sdk.capture_exception(e)
+        try:
+            await report_exception(e)
+        except Exception:
+            pass
         return None
 
 # ---- Funciones específicas para la lógica de la aplicación ----

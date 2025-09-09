@@ -19,6 +19,7 @@ from uuid import uuid4
 from config import HOURLY_INTERVAL, SENTRY_DSN, SUPABASE_TIMEOUT,SUPABASE_BEARER
 from local_storage import read_services_local, append_pending
 from typing import Optional, Dict, Any
+from sentry_deduper import report_message
 from supabase_client import supabase_get_services, supabase_insert
 
 # ---- Funciones de ayuda para las comprobaciones ----
@@ -122,26 +123,30 @@ async def hourly_checks_loop():
                     # Si el resultado es un error (4xx/5xx o error de red), notificar a Sentry
                     status_code = result.get("status_code")
                     if status_code is not None and (400 <= status_code < 600):
-                        if SENTRY_DSN:
-                            sentry_sdk.capture_message(
-                                f"Health check '{method}' falló para {s.get('name')} ({service_id}): status={status_code}, url={endpoint}",
-                                level="warning"
-                            )
+                        msg = f"Health check '{method}' falló para {s.get('name')} ({service_id}): status={status_code}, url={endpoint}"
+                        try:
+                            await report_message(msg, level="warning")
+                        except Exception:
+                            pass
                         print(f"Sentry: reportado fallo para {service_id}, status {status_code}")
                     elif status_code is None:
-                        if SENTRY_DSN:
-                            sentry_sdk.capture_message(
+                        try:
+                            await report_message(
                                 f"Health check '{method}' con error de red para {s.get('name')} ({service_id}): {result.get('error')}",
                                 level="error"
                             )
+                        except Exception:
+                            pass
 
                     # Guardar el resultado en la base de datos (o en la cola de pendientes)
                     await record_check_result(service_id, method, result, client)
 
             except Exception as e:
                 print(f"Error en hourly_checks_loop: {e}")
-                if SENTRY_DSN:
-                    sentry_sdk.capture_exception(e)
+                try:
+                    await report_message(e)
+                except Exception:
+                    pass
 
             print(f"Ronda de comprobaciones horarias completada. Esperando {HOURLY_INTERVAL} segundos.")
             await asyncio.sleep(HOURLY_INTERVAL)

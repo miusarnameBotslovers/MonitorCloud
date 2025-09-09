@@ -4,6 +4,7 @@ import sentry_sdk
 from fastapi import APIRouter, Query, HTTPException
 from datetime import datetime, timedelta
 from utils.tzutils import get_zoneinfo 
+from sentry_deduper import report_exception
 from typing import Optional
 
 from config import TZ, SENTRY_DSN
@@ -28,6 +29,8 @@ async def admin_force_aggregate(day: Optional[str] = Query(None, description="Fo
         
         return {"status": "ok", "day_processed": target_date.isoformat()}
     except Exception as e:
-        if SENTRY_DSN:
-            sentry_sdk.capture_exception(e)
+        try:
+            await report_exception(e)
+        except Exception:
+            pass
         raise HTTPException(status_code=500, detail=str(e))
