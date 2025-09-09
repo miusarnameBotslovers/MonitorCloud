@@ -7,4 +7,3 @@ sentry-sdk[fastapi]
 discord
 tzdata 
 python-dateutil
-backports.zoneinfo
