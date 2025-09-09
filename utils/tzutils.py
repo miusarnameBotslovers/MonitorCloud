@@ -1,32 +1,19 @@
-# tzutils.py
+# utils/tzutils.py
 from datetime import timezone
 
 def get_zoneinfo(tz_name: str):
-    # 1) try stdlib zoneinfo (py3.9+)
+    # 1) stdlib zoneinfo
     try:
         from zoneinfo import ZoneInfo
-    except Exception:
-        ZoneInfo = None
-
-    if ZoneInfo:
         try:
             return ZoneInfo(tz_name)
         except Exception:
+            # si falla al resolver (ej. falta tzdata), fallback abajo
             pass
-
-    # 2) try backports (py<3.9 or when stdlib missing tzdata)
-    try:
-        from backports.zoneinfo import ZoneInfo as BackZoneInfo  # pip install backports.zoneinfo
     except Exception:
-        BackZoneInfo = None
+        pass
 
-    if BackZoneInfo:
-        try:
-            return BackZoneInfo(tz_name)
-        except Exception:
-            pass
-
-    # 3) try dateutil (pip install python-dateutil)
+    # 2) dateutil
     try:
         from dateutil import tz as dateutil_tz
         z = dateutil_tz.gettz(tz_name)
@@ -35,5 +22,5 @@ def get_zoneinfo(tz_name: str):
     except Exception:
         pass
 
-    # 4) último recurso: UTC (evita que la app rompa)
+    # 3) último recurso: UTC
     return timezone.utc
