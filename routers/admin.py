@@ -3,7 +3,7 @@ import httpx
 import sentry_sdk
 from fastapi import APIRouter, Query, HTTPException
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from utils.tzutils import get_zoneinfo 
 from typing import Optional
 
 from config import TZ, SENTRY_DSN
@@ -19,7 +19,7 @@ async def admin_force_aggregate(day: Optional[str] = Query(None, description="Fo
         if day:
             target_date = datetime.fromisoformat(day).date()
         else:
-            tz = ZoneInfo(TZ)
+            tz = get_zoneinfo(TZ)
             now_local = datetime.now(tz)
             target_date = (now_local - timedelta(days=1)).date()
 
