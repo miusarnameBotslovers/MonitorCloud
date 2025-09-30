@@ -73,10 +73,6 @@ async def supabase_insert(
         else:
             snippet = resp.text[:1200]
             print(f"supabase_insert a tabla '{table}' falló: {resp.status_code} {snippet}")
-            try:
-                await report_message(f"supabase_insert failed for table {table}", level="error")
-            except Exception:
-                pass
             return None
 
     except Exception as e:
